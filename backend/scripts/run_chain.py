@@ -1,8 +1,9 @@
 """Run the agent chain on the golden case meeting and save the result in runs/."""
 
+import argparse
 import json
 import sys
-from datetime import datetime
+from datetime import date, datetime
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
@@ -15,9 +16,17 @@ from scopepilot.orchestrator import run_chain  # noqa: E402
 
 
 def main() -> int:
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument(
+        "--start-date",
+        type=date.fromisoformat,
+        help="project start for resource planning, YYYY-MM-DD (default: next Monday)",
+    )
+    arguments = parser.parse_args()
+
     traced = telemetry.configure()
     try:
-        result = run_chain(mockdata.golden_transcript())
+        result = run_chain(mockdata.golden_transcript(), start_date=arguments.start_date)
     except Exception as error:
         print(describe_error(error))
         return 1
@@ -33,8 +42,6 @@ def main() -> int:
     print(f"Status: {result['status']}")
     for reason in result["blocking_reasons"]:
         print(f"  Blocking: {reason}")
-    for reason in result["guard_overrides"]:
-        print(f"  Not blocking (ADR-066): {reason}")
     for label, items in (
         ("Meeting requirements", meeting.get("requirements", [])),
         ("Exclusions", meeting.get("exclusions", [])),
@@ -51,6 +58,16 @@ def main() -> int:
         print(f"Estimate: {totals['new_build_hours']} h new_build, {totals['reuse_hours']} h reuse (before buffer)")
         for note in result["estimation_corrections"]:
             print(f"  Corrected: {note}")
+    if "resource_plan" in result:
+        print("Resource plan: done")
+    if financial := result.get("financial"):
+        pricing = financial["pricing"]
+        print(
+            f"Price ({pricing['market']}): {pricing['total_price']} {pricing['currency']}, "
+            f"margin {pricing['margin_percent']} % ({pricing['status']})"
+        )
+    for reason in result["guard_overrides"]:
+        print(f"  Guard override: {reason}")
     print(f"Saved to {path.relative_to(ROOT)}")
     print(f"Run id: {result['run_id']} (tracing {'on' if traced else 'off'})")
     return 0

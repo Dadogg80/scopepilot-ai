@@ -1,20 +1,31 @@
-"""The orchestrator: Meeting Intelligence, Scope & Requirements, Solution Architect, then Estimation."""
+"""The orchestrator: Meeting Intelligence, Scope & Requirements, Solution Architect, Estimation,
+then Resource Planning and Financial.
+
+The last two run only when their agent name is set in .env.
+"""
 
 from __future__ import annotations
 
+from datetime import date, timedelta
 from uuid import uuid4
 
 from . import mockdata, telemetry
 from .agents.foundry_client import AgentError, call_agent, setting
 from .estimate_checks import check_estimate
-from .guards import apply_adr_066
+from .guards import apply_adr_066, apply_single_ui_task
+from .pricing_tool import price_estimate
 
 
-def run_chain(transcript: str) -> dict:
+def next_monday(today: date) -> date:
+    """The first Monday after today."""
+    return today + timedelta(days=7 - today.weekday())
+
+
+def run_chain(transcript: str, market: str = "ES-IT", start_date: date | None = None) -> dict:
     run_id = str(uuid4())
     with telemetry.span("scopepilot.run_chain", {"run.id": run_id}) as current:
         with telemetry.token_totals(current):
-            result = {"run_id": run_id, **_run_steps(transcript)}
+            result = {"run_id": run_id, **_run_steps(transcript, market, start_date or next_monday(date.today()))}
         current.set_attribute("chain.status", result["status"])
         current.set_attribute("chain.blocking_reasons_count", len(result["blocking_reasons"]))
         # A count only: the texts can hold customer data.
@@ -22,7 +33,7 @@ def run_chain(transcript: str) -> dict:
         return result
 
 
-def _run_steps(transcript: str) -> dict:
+def _run_steps(transcript: str, market: str, start_date: date) -> dict:
     meeting = call_agent(setting("MEETING_AGENT_NAME", "meeting-intelligence-agent"), transcript)
     scope = call_agent(setting("SCOPE_AGENT_NAME", "scope-requirements-agent"), meeting)
 
@@ -52,6 +63,9 @@ def _run_steps(transcript: str) -> dict:
     )
     with telemetry.span("estimate.check") as check:
         estimate, corrections = check_estimate(estimate, library)
+        estimate, ui_overrides = apply_single_ui_task(estimate)
+        result["guard_overrides"] = result["guard_overrides"] + ui_overrides
+        check.set_attribute("estimate.ui_tasks_merged", bool(ui_overrides))
         check.set_attribute("estimate.corrections", len(corrections))
         check.set_attribute("estimate.new_build_hours", estimate["totals"]["new_build_hours"])
         check.set_attribute("estimate.reuse_hours", estimate["totals"]["reuse_hours"])
@@ -59,5 +73,34 @@ def _run_steps(transcript: str) -> dict:
     result["solution_architecture"] = architecture
     result["estimation"] = estimate
     result["estimation_corrections"] = corrections
-    # Resource Planning and Financial are added here.
+
+    resource_plan = None
+    if planner := setting("RESOURCE_PLANNING_AGENT_NAME"):
+        resource_plan = call_agent(
+            planner,
+            {"estimate": estimate, "team": mockdata.team_availability(), "start_date": start_date.isoformat()},
+        )
+        result["resource_plan"] = resource_plan
+    if financial := setting("FINANCIAL_AGENT_NAME"):
+        result["financial"] = _price(financial, market, estimate, resource_plan)
     return result
+
+
+def _price(agent_name: str, market: str, estimate: dict, resource_plan: dict | None) -> dict:
+    """The amounts come from the calculator. The agent only adds its assessment."""
+    quotes = []
+
+    def calculate_pricing(**arguments) -> dict:
+        if arguments != {"market": market}:
+            raise AgentError(f"The financial agent asked for another market than {market!r}")
+        quotes.append(price_estimate(estimate, market))
+        return quotes[-1]
+
+    assessment = call_agent(
+        agent_name,
+        {"market": market, "estimate": estimate, "resource_plan": resource_plan},
+        {"calculate_pricing": calculate_pricing},
+    )
+    if not quotes:
+        raise AgentError("The financial agent answered without calling the calculator")
+    return {"market": market, "pricing": quotes[-1], "assessment": assessment}

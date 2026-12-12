@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from .estimate_checks import sum_tasks
+
 # ADR-066: budget, volumes, deadline or end date and integrations never block.
 # "users" and "bookings" only count in a quantity context, so that a gap in what
 # users or bookings should do still blocks.
@@ -41,3 +43,53 @@ def apply_adr_066(scope: dict) -> tuple[dict, list[str]]:
         "open_questions": [{**question, "blocking": False} for question in questions],
     }
     return corrected, blockers
+
+
+# The Estimation agent is told to make one UI task but does not reliably do so.
+UI_TASK = re.compile(r"\bui\b|user interface|front[- ]?end|screens?\b|views?\b|pages?\b", re.IGNORECASE)
+NOT_UI_TASK = re.compile(r"\bapi\b|database|data model|back[- ]?end|deploy", re.IGNORECASE)
+MAX_UI_HOURS = 24  # The upper end for a small project in the agent's sizing rule.
+
+
+def _is_ui_task(task: dict) -> bool:
+    name = task.get("name", "")
+    return (
+        task["type"] == "new_build"
+        and task["role"] == "mid"
+        and bool(UI_TASK.search(name))
+        and not NOT_UI_TASK.search(name)
+    )
+
+
+def apply_single_ui_task(estimate: dict) -> tuple[dict, list[str]]:
+    """Merge the new_build UI tasks into one of at most MAX_UI_HOURS and recompute the totals.
+
+    Returns the (possibly corrected) estimate and a note on what was overridden.
+    Expects an estimate that has passed check_estimate.
+    """
+    ui_tasks = [task for task in estimate["tasks"] if _is_ui_task(task)]
+    summed = sum(task["hours"] for task in ui_tasks)
+    if not ui_tasks or (len(ui_tasks) == 1 and summed <= MAX_UI_HOURS):
+        return estimate, []
+
+    hours = min(summed, MAX_UI_HOURS)
+    scale = hours / summed
+    merged = {
+        **ui_tasks[0],
+        "name": "UI development" if len(ui_tasks) > 1 else ui_tasks[0]["name"],
+        "requirement_ids": list(dict.fromkeys(r for task in ui_tasks for r in task.get("requirement_ids", []))),
+        "hours": hours,
+        "low_hours": min(hours, round(sum(task["low_hours"] for task in ui_tasks) * scale)),
+        "high_hours": max(hours, round(sum(task["high_hours"] for task in ui_tasks) * scale)),
+        "basis": " ".join(task.get("basis", "") for task in ui_tasks).strip(),
+    }
+    tasks = []
+    for task in estimate["tasks"]:
+        if task is ui_tasks[0]:
+            tasks.append(merged)
+        elif task not in ui_tasks:
+            tasks.append(task)
+
+    totals_by_role, totals = sum_tasks(tasks)
+    note = f"UI tasks: {len(ui_tasks)} with {summed} h in total became one task of {hours} h"
+    return {**estimate, "tasks": tasks, "totals_by_role": totals_by_role, "totals": totals}, [note]

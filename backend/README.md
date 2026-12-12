@@ -9,7 +9,10 @@
 - `scopepilot/telemetry.py`: OpenTelemetry tracing to Application Insights. Off unless `APPLICATIONINSIGHTS_CONNECTION_STRING` is set in `.env`; message content is not recorded.
 - `scopepilot/guards.py`: enforces ADR-066 in code. Blockers about budget, volumes, deadline or integrations alone never stop the chain.
 - `scopepilot/estimate_checks.py`: recomputes the estimate's totals and rejects invalid ranges or reuse hours that differ from the library.
-- `scripts/run_chain.py`: runs the chain on golden case 01 and saves the result in `runs/` (gitignored).
+- `scopepilot/pricing_tool.py`: the `calculate_pricing` function tool for the Financial agent. The model passes only the market.
+- Resource Planning and Financial run only when `RESOURCE_PLANNING_AGENT_NAME` and `FINANCIAL_AGENT_NAME` are set in `.env`.
+- `apply_single_ui_task` in `guards.py`: merges the estimate's UI tasks into one of at most 24 h.
+- `scripts/run_chain.py`: runs the chain on golden case 01 and saves the result in `runs/` (gitignored). `--start-date YYYY-MM-DD` sets the project start for resource planning (default: next Monday).
 - `tests/`: run with `.venv/bin/pytest` from the root folder. Tests that call the real agents are skipped; run them with `.venv/bin/pytest -m llm`.
 
 A discount is taken only from the IP fee, and never so much that the reuse price drops below the floor price. A larger discount is rejected.

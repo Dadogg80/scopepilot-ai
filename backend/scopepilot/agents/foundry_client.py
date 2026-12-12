@@ -6,6 +6,7 @@ Configuration comes from .env in the repository root.
 from __future__ import annotations
 
 import json
+from collections.abc import Callable
 
 from azure.ai.projects import AIProjectClient
 from azure.core.exceptions import ClientAuthenticationError
@@ -13,14 +14,21 @@ from azure.identity import AzureCliCredential
 
 from .. import telemetry
 from ..config import setting
+from ..estimate_checks import EstimateError
+
+MAX_TOOL_ROUNDS = 5
 
 
 class AgentError(RuntimeError):
     """Missing configuration or an unusable agent reply. Safe to print."""
 
 
-def call_agent(agent_name: str, input: str | dict) -> dict:
-    """Send input to a Foundry agent and return its JSON reply."""
+def call_agent(agent_name: str, input: str | dict, tools: dict[str, Callable] | None = None) -> dict:
+    """Send input to a Foundry agent and return its JSON reply.
+
+    tools maps the names of the agent's function tools to local functions. Each
+    function call is run here and its result sent back until the agent answers.
+    """
     endpoint = setting("FOUNDRY_PROJECT_ENDPOINT")
     if not endpoint:
         raise AgentError("Missing in .env: FOUNDRY_PROJECT_ENDPOINT. Check the spelling against .env.example.")
@@ -33,11 +41,20 @@ def call_agent(agent_name: str, input: str | dict) -> dict:
             project.get_openai_client(agent_name=agent_name) as client,
         ):
             conversation = client.conversations.create()
-            response = client.responses.create(
-                conversation=conversation.id,
-                input=[{"role": "user", "content": content}],
-            )
-        _record_response(current, response)
+            message = [{"role": "user", "content": content}]
+            responses = []
+            try:
+                for _ in range(MAX_TOOL_ROUNDS + 1):
+                    response = client.responses.create(conversation=conversation.id, input=message)
+                    responses.append(response)
+                    calls = [item for item in getattr(response, "output", []) if item.type == "function_call"]
+                    if not calls:
+                        break
+                    message = [_run_tool(agent_name, call, tools or {}) for call in calls]
+                else:
+                    raise AgentError(f"Agent '{agent_name}' kept calling tools without answering")
+            finally:
+                _record_responses(current, responses)
 
         text = response.output_text
         try:
@@ -49,19 +66,31 @@ def call_agent(agent_name: str, input: str | dict) -> dict:
         return result
 
 
-def _record_response(current, response) -> None:
-    usage = getattr(response, "usage", None)
+def _run_tool(agent_name: str, call, tools: dict[str, Callable]) -> dict:
+    if call.name not in tools:
+        raise AgentError(f"Agent '{agent_name}' called an unknown tool: {call.name!r}")
+    with telemetry.span("tool.call", {"tool.name": call.name}):
+        output = tools[call.name](**json.loads(call.arguments))
+    return {"type": "function_call_output", "call_id": call.call_id, "output": json.dumps(output)}
+
+
+def _record_responses(current, responses: list) -> None:
+    """Token use summed over every round of one agent call."""
+    usage = [response.usage for response in responses if getattr(response, "usage", None)]
     if usage:
-        telemetry.record_usage(current, usage.input_tokens, usage.output_tokens)
-    agent = getattr(response, "agent_reference", None) or getattr(response, "agent", None)
-    version = agent.get("version") if isinstance(agent, dict) else getattr(agent, "version", None)
-    if version:
-        current.set_attribute("agent.version", str(version))
+        telemetry.record_usage(
+            current, sum(item.input_tokens for item in usage), sum(item.output_tokens for item in usage)
+        )
+    for response in responses[-1:]:
+        agent = getattr(response, "agent_reference", None) or getattr(response, "agent", None)
+        version = agent.get("version") if isinstance(agent, dict) else getattr(agent, "version", None)
+        if version:
+            current.set_attribute("agent.version", str(version))
 
 
 def describe_error(error: Exception) -> str:
     """Error text that never contains the endpoint or a token."""
-    if isinstance(error, AgentError):
+    if isinstance(error, (AgentError, EstimateError)):
         return str(error)
     if isinstance(error, ClientAuthenticationError):
         return "Sign-in failed. Run 'az login' and try again."

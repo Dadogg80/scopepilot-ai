@@ -122,6 +122,21 @@ def estimate_deviations(scope: dict, architecture: dict, estimate: dict) -> list
             problems.append(f"No new_build task for {role}")
     if any("mobile" in task["name"].lower() for task in tasks):
         problems.append("The excluded mobile app is estimated")
+    ui = [
+        task["name"]
+        for task in tasks
+        if task["type"] == "new_build"
+        and task["role"] == "mid"
+        and re.search(r"\bui\b|user interface|front[- ]?end|screens?\b|views?\b|pages?\b", task["name"].lower())
+    ]
+    if len(ui) != 1:
+        problems.append(f"Expected exactly one UI task, got {ui}")
+
+    totals = estimate["totals"]
+    if not 58 <= totals["new_build_hours"] <= 74:
+        problems.append(f"new_build is {totals['new_build_hours']} h, golden case 01 has 66 (58 to 74 accepted)")
+    if totals["reuse_hours"] != 4:
+        problems.append(f"reuse is {totals['reuse_hours']} h, golden case 01 has 4")
     money = [key for key in keys(estimate) if re.search(r"price|cost|rate|margin|discount", key.lower())]
     problems += [f"Money field in the estimate: {key}" for key in money]
     return problems

@@ -26,6 +26,16 @@ def cost_model() -> CostModel:
     )
 
 
+def team_availability() -> dict:
+    """The team for resource planning, without salaries, costs or rates."""
+    team = json.loads((MOCKDATA_DIR / "team.json").read_text(encoding="utf-8"))
+    fields = ("id", "name", "role", "holidays", "bookings")
+    return {
+        "weeklyHours": team["weeklyHours"],
+        "people": [{field: person[field] for field in fields} for person in team["people"]],
+    }
+
+
 def cost_rates() -> dict[str, Decimal]:
     rates: dict[str, Decimal] = {}
     for person in _load("team.json")["people"]:
