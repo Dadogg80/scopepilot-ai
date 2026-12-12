@@ -44,6 +44,12 @@ def client_rates(market: str) -> dict[str, Decimal]:
     return cards["markets"][market]["ratePerHour"]
 
 
+def component_library() -> list[dict]:
+    """The components as plain JSON, for use as agent input."""
+    text = (MOCKDATA_DIR / "component-library.json").read_text(encoding="utf-8")
+    return json.loads(text)["components"]
+
+
 def component(component_id: str) -> Component:
     for item in _load("component-library.json")["components"]:
         if item["id"] == component_id:

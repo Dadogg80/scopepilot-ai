@@ -9,7 +9,7 @@ import json
 
 from azure.ai.projects import AIProjectClient
 from azure.core.exceptions import ClientAuthenticationError
-from azure.identity import DefaultAzureCredential
+from azure.identity import AzureCliCredential
 
 from .. import telemetry
 from ..config import setting
@@ -28,7 +28,7 @@ def call_agent(agent_name: str, input: str | dict) -> dict:
 
     with telemetry.span("agent.call", {"agent.name": agent_name}) as current:
         with (
-            DefaultAzureCredential() as credential,
+            AzureCliCredential() as credential,
             AIProjectClient(endpoint=endpoint, credential=credential, allow_preview=True) as project,
             project.get_openai_client(agent_name=agent_name) as client,
         ):
@@ -52,8 +52,7 @@ def call_agent(agent_name: str, input: str | dict) -> dict:
 def _record_response(current, response) -> None:
     usage = getattr(response, "usage", None)
     if usage:
-        current.set_attribute("tokens.input", usage.input_tokens)
-        current.set_attribute("tokens.output", usage.output_tokens)
+        telemetry.record_usage(current, usage.input_tokens, usage.output_tokens)
     agent = getattr(response, "agent_reference", None) or getattr(response, "agent", None)
     version = agent.get("version") if isinstance(agent, dict) else getattr(agent, "version", None)
     if version:

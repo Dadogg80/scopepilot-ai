@@ -39,3 +39,30 @@ def test_error_message_is_not_recorded(spans):
     assert failed.attributes["error.type"] == "ValueError"
     assert not failed.events
     assert failed.status.description is None
+
+
+def test_architect_gets_scope_and_component_library(monkeypatch):
+    scope = {"status": "ready", "blocking_reasons": []}
+    replies = iter([{}, scope, {"requirement_mapping": []}])
+    sent = []
+    monkeypatch.setattr(orchestrator, "call_agent", lambda name, content: sent.append(content) or next(replies))
+
+    result = orchestrator.run_chain("transcript")
+
+    assert sent[2]["scope"] == scope
+    assert "auth-basic" in [item["id"] for item in sent[2]["component_library"]]
+    assert result["solution_architecture"] == {"requirement_mapping": []}
+
+
+def test_root_span_sums_the_tokens_of_each_call(spans, monkeypatch):
+    def fake_call(name, content):
+        with telemetry.span("agent.call") as current:
+            telemetry.record_usage(current, 100, 10)
+        return {"status": "blocked", "blocking_reasons": []}
+
+    monkeypatch.setattr(orchestrator, "call_agent", fake_call)
+    orchestrator.run_chain("transcript")
+
+    *calls, root = spans()
+    assert [c.attributes["gen_ai.usage.input_tokens"] for c in calls] == [100, 100]
+    assert (root.attributes["tokens.input"], root.attributes["tokens.output"]) == (200, 20)

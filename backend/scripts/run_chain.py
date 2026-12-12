@@ -33,6 +33,8 @@ def main() -> int:
     print(f"Status: {result['status']}")
     for reason in result["blocking_reasons"]:
         print(f"  Blocking: {reason}")
+    for reason in result["guard_overrides"]:
+        print(f"  Not blocking (ADR-066): {reason}")
     for label, items in (
         ("Meeting requirements", meeting.get("requirements", [])),
         ("Exclusions", meeting.get("exclusions", [])),
@@ -41,6 +43,9 @@ def main() -> int:
         ("Open questions", scope.get("open_questions", [])),
     ):
         print(f"{label}: {len(items)}")
+    if architecture := result.get("solution_architecture"):
+        decisions = [item["decision"] for item in architecture["requirement_mapping"]]
+        print(f"Requirement mappings: {decisions.count('reuse')} reuse, {decisions.count('new_build')} new_build")
     print(f"Saved to {path.relative_to(ROOT)}")
     print(f"Run id: {result['run_id']} (tracing {'on' if traced else 'off'})")
     return 0

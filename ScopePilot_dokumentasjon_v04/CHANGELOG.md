@@ -112,6 +112,17 @@ Agreed with the owner and incorporated in `02`–`09`, the agent files and `mock
 - **ADR-066:** only missing product scope blocks the chain. Budget, volumes, deadline and integrations never do.
 - Golden-case test on v6: `status: ready`, empty `blocking_reasons`.
 
+## Solution Architect agent created (12 December)
+
+- `solution-architect-agent` (version 4) now exists in Foundry: `gpt-4.1-mini`, temperature 0, strict JSON schema `solution_architecture`, no tools. Instructions and schema are mirrored exactly in `agents/Solution-Architect.md` (ADR-065).
+- Golden-case test: FR-1 is a partial reuse of `auth-basic`, FR-2 is a new build, and no hours appear in the output (estimation stays with the Estimation Agent).
+
+## Scope & Requirements agent v7 (12 December)
+
+- `scope-requirements-agent` is now version 7 in Foundry, mirrored exactly in `agents/Scope-and-Requirements.md`. A HARD RULE right after the Role line says only missing or contradictory product scope can block. The open-questions point and rule 5 are simplified, and rule 5 adds a final self-check that status is `ready` when only volumes, end date, budget or integrations are open.
+- Golden-case test on v7: 3 of 3 runs gave `status: ready`, empty `blocking_reasons`, and all estimation questions non-blocking. Three runs say little about rare deviations, so keep monitoring in the code runs.
+- ADR-066 now notes that the orchestrator enforces the rule with a deterministic guard (`guard_overrides`).
+
 ## Language and file names (12 December, owner's instruction)
 
 All documentation shall be in English. The whole V4 package has been translated, and `ENDRINGSLOGG-V4.md` has been renamed to `CHANGELOG.md`. The document files now have English names:

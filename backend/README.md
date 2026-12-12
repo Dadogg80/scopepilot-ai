@@ -5,8 +5,9 @@
 - `scripts/smoke_test.py`: one test call to the model in Foundry.
 - `scripts/try_meeting_agent.py`: sends a fictional transcript to the Meeting Intelligence agent.
 - `scopepilot/agents/foundry_client.py`: `call_agent`, the shared way to call a Foundry agent.
-- `scopepilot/orchestrator.py`: Meeting Intelligence, then Scope & Requirements. Stops if the scope is `blocked`.
+- `scopepilot/orchestrator.py`: Meeting Intelligence, Scope & Requirements, then Solution Architect (with the component library). Stops if the scope is `blocked`.
 - `scopepilot/telemetry.py`: OpenTelemetry tracing to Application Insights. Off unless `APPLICATIONINSIGHTS_CONNECTION_STRING` is set in `.env`; message content is not recorded.
+- `scopepilot/guards.py`: enforces ADR-066 in code. Blockers about budget, volumes, deadline or integrations alone never stop the chain.
 - `scripts/run_chain.py`: runs the chain on golden case 01 and saves the result in `runs/` (gitignored).
 - `tests/`: run with `.venv/bin/pytest` from the root folder. Tests that call the real agents are skipped; run them with `.venv/bin/pytest -m llm`.
 

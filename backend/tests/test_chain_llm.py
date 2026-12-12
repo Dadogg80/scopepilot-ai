@@ -22,6 +22,15 @@ SCOPE_KEYS = {
     "open_questions",
 }
 
+ARCHITECTURE_KEYS = {
+    "architecture_summary",
+    "modules",
+    "tech_choices",
+    "requirement_mapping",
+    "risks_and_assumptions",
+    "open_technical_questions",
+}
+
 # Keyword checks against golden case 01. Exact wording varies between runs.
 TIMING = r"as soon as possible|\basap\b|start(ing)? (of )?(the |this )?project|project start|start date|deadline"
 VOLUME = r"(number|how many|volume).{0,60}(booking|customer|user)|(booking|customer|user)s?.{0,30}(volume|count)"
@@ -56,6 +65,44 @@ def golden_deviations(meeting: dict, scope: dict) -> list[str]:
     return problems
 
 
+def keys(value) -> list[str]:
+    """Every key in a nested JSON value."""
+    if isinstance(value, dict):
+        return list(value) + [key for item in value.values() for key in keys(item)]
+    if isinstance(value, list):
+        return [key for item in value for key in keys(item)]
+    return []
+
+
+def architecture_deviations(scope: dict, architecture: dict) -> list[str]:
+    problems = []
+    library_ids = {item["id"] for item in mockdata.component_library()}
+    mapping = {item["requirement_id"]: item for item in architecture["requirement_mapping"]}
+
+    for item in mapping.values():
+        if item["decision"] == "reuse" and item["component_id"] not in library_ids:
+            problems.append(f"Unknown component for {item['requirement_id']}: {item['component_id']!r}")
+    for module in architecture["modules"]:
+        if module["origin"] == "reuse" and module["library_component_id"] not in library_ids:
+            problems.append(f"Unknown component in {module['id']}: {module['library_component_id']!r}")
+
+    login = [
+        item["id"]
+        for item in scope["functional_requirements"]
+        if re.search(r"log[- ]?in|authenticat|sign[- ]?in", item["text"].lower())
+    ]
+    if not login:
+        problems.append("The scope has no login requirement")
+    elif not any(
+        mapping.get(fr, {}).get("decision") == "reuse" and mapping[fr]["component_id"] == "auth-basic"
+        for fr in login
+    ):
+        problems.append(f"No login requirement ({', '.join(login)}) reuses auth-basic")
+
+    problems += [f"Hours field in the architecture: {key}" for key in keys(architecture) if "hour" in key.lower()]
+    return problems
+
+
 @pytest.mark.llm
 def test_chain_on_golden_case():
     if not setting("FOUNDRY_PROJECT_ENDPOINT"):
@@ -65,9 +112,9 @@ def test_chain_on_golden_case():
 
     assert set(result["meeting_intelligence"]) == MEETING_KEYS
     assert set(result["scope_requirements"]) == SCOPE_KEYS
-    assert result["status"] in ("ready", "blocked")
-    if result["status"] == "blocked":
-        assert result["blocking_reasons"]
+    assert result["status"] == "ready", result["blocking_reasons"]
 
+    assert set(result["solution_architecture"]) == ARCHITECTURE_KEYS
     problems = golden_deviations(result["meeting_intelligence"], result["scope_requirements"])
+    problems += architecture_deviations(result["scope_requirements"], result["solution_architecture"])
     assert not problems, "Deviations from golden case 01:\n" + "\n".join(problems)
