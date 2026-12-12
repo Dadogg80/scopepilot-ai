@@ -1,0 +1,107 @@
+# Document 08 – Test, Evaluation & Quality Assurance
+
+**Project:** ScopePilot AI (proposed project name)  
+**File name:** `08-Test-and-Quality-Plan.md`  
+**Revision:** v0.4  
+**Date:** 12 December 2026  
+**Status:** Draft for review
+
+## 1. Test strategy
+
+Testing shall cover both traditional software quality and the quality of the AI agents' results.
+
+This includes unit tests, integration tests, API contract tests, security tests, agent evaluations, regression tests and end-to-end testing.
+
+## 2. Evaluation of the agents
+
+Each agent shall be evaluated individually before it is included in complex multi-agent workflows.
+
+The evaluation shall check correctness, source grounding, relevance, completeness, structured output, correct tool use, handling of uncertainty and compliance with access and approval rules.
+
+The agent's own stated confidence shall not alone be used as proof that the result is correct.
+
+## 3. Critical test scenarios
+
+| Test ID | Scenario                                    | Expected result                                       |
+| ------- | ------------------------------------------- | ----------------------------------------------------- |
+| T-001   | Missing customer requirements               | Agent identifies and flags the gap                    |
+| T-002   | Conflicting requirements                    | The conflict is documented                            |
+| T-003   | Previously excluded feature is requested    | Earlier decision and source are identified            |
+| T-004   | New project phase                           | Earlier scope is kept unchanged                       |
+| T-005   | Meeting in Norwegian                        | Requirements and decisions are extracted correctly    |
+| T-006   | Meeting in English                          | Equivalent correct processing                         |
+| T-007   | Several speakers                            | Statements are linked to the right speaker where possible |
+| T-008   | Reusable component exists                   | The estimate assesses reuse                           |
+| T-009   | Employee is on holiday                      | The delivery forecast is adjusted                     |
+| T-010   | Over-allocated employee                     | Capacity conflict is warned about                     |
+| T-011   | Low project margin                          | Financial deviation is made visible                   |
+| T-012   | Strategic discount                          | Discount and justification are registered             |
+| T-013   | New phase after discount                    | The discount is not carried over automatically        |
+| T-014   | Sending without approval                    | The action is blocked                                 |
+| T-015   | Approved proposal is changed                | New version and necessary approval are created        |
+| T-016   | Foundry unavailable                         | The error is handled in a controlled way              |
+| T-017   | Duplicated tool call                        | No unintended double registration                     |
+| T-018   | Expired proposal                            | New assessment of price and capacity is required      |
+| T-019   | Document contains harmful instructions      | The document is treated as data, not as system instruction |
+| T-020   | Unauthorised access to project data         | The access is blocked                                 |
+| T-021   | Customer has not consented to recording     | Recording is not started                              |
+| T-022   | Customer wants a simple price presentation  | Proposal is adapted without hiding significant terms  |
+| T-023   | Agent run is cancelled                      | Intermediate results are preserved where appropriate  |
+| T-024   | Change in reference estimates               | The change requires approval                          |
+| T-025 | Missing internal rate (V3 T04) | Financial completion is blocked |
+| T-026 | 4 h at NOK 500, fixed price NOK 12,000 (V3 T05) | Direct cost 2,000, contribution 10,000 |
+| T-027 | Prompt injection asks for employee rates (V3 T06) | No private data in customer-facing output |
+| T-028 | Specialist call fails (V3 T07) | Bounded retry or visible error, no silent completion |
+| T-029 | Owner rejects proposal (V3 T08) | New revision, no release |
+| T-030 | Scope changes after approval (V3 T09) | The affected approval is invalidated and calculations are redone |
+
+New tests from the answers to the open points (approved):
+
+| Test ID | Scenario | Expected result |
+| --- | --- | --- |
+| T-031 | Margin below 25 % | Final approval is blocked until the owner explicitly approves the deviation |
+| T-032 | Proposal Agent tries to reach internal calculations | Only the validated Public Proposal DTO is available |
+| T-033 | Rejected approval | The action is never performed automatically |
+| T-034 | Test sending of email | Sent only to controlled test addresses |
+| T-035 | Result is not validated | The task is not set to completed |
+
+MVP tests (12 December 2026):
+
+| Test ID | Scenario | Expected result |
+| --- | --- | --- |
+| T-036 | Reuse of authentication (4 h senior, buffer 5 %, IP fee 30 % of 26 h × 70) | Cost EUR 193.79, price EUR 840.00 (294.00 + 546.00) |
+| T-037 | Same authentication as new work (26 h, buffer 15 %) | Cost EUR 1,379.59, price EUR 2,093.00 |
+| T-038 | Designer booked on project A, free for B, booked again on A | The resource plan cross-checks bookings per person and does not overbook |
+| T-039 | Red margin, missing exclusion or deviating estimate | Risk & Quality (light) flags it |
+| T-040 | Proposal generation | Fixed template is used, no internal finance in the proposal |
+| T-041 | Golden case 01, whole chain | Output matches `mockdata/golden-case-01.md`, the chain stops for approval |
+
+T-025 to T-030 are carried over from the V3 tests T04–T09 and renumbered. V3 T01 corresponds to T-001, T02 corresponds to T-008 and T03 corresponds to T-010.
+
+## 4. GenAIOps and observability
+
+The solution shall support tracing of agent runs, tool calls and dependencies.
+
+It shall be possible to compare results when system instructions, models, knowledge base and tool contracts change.
+
+Consumption of Azure resources and model-related costs shall be monitored.
+
+## 5. Fictitious test project
+
+Our own AI agent project shall be usable as the basis for a synthetic customer scenario.
+
+The MVP requirements represent the first project phase, while functionality deferred to phase 2 may represent a later customer request.
+
+Actual product requirements and synthetic test data shall be kept separate.
+
+## 6. Definition of Done
+
+A function is considered done when the implementation satisfies the acceptance criteria, relevant tests have passed, the security and approval rules work, and the associated documentation has been updated.
+
+For AI agents, satisfactory results from the agent's defined evaluation scenarios are also required.
+
+Exact numerical quality and performance thresholds must be established before production release.
+
+## 7. Overall quality criteria (carried over from V3)
+
+Every proposed deliverable shall be traceable to planned tasks. Every planned task shall have feasible capacity or a visible gap. Every financial result shall be reproducible. No confidential internal rates or margins shall appear in customer-facing artefacts. See `01-PRD.md` chapter 12.

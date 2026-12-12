@@ -1,0 +1,128 @@
+# Document 05 – Business Process & Workflow Specification
+
+**Project:** ScopePilot AI (proposed project name)  
+**File name:** `05-Workflows.md`  
+**Revision:** v0.4  
+**Date:** 12 December 2026  
+**Status:** Draft for review
+
+## 1. Complete customer workflow
+
+```mermaid
+flowchart TD
+  subgraph F1[1. Customer intake]
+    direction LR
+    A[Customer enquiry] --> B[Create customer and project] --> C[Customer meeting and document collection] --> D[Meeting Intelligence Agent]
+  end
+  F1 --> E[Scope & Requirements Agent]
+  E --> F{Critical clarifications?}
+  F -- Yes --> G[Clarify with user or customer]
+  G --> E
+  F -- No --> H[Approved PRD]
+  subgraph F2[2. Solution, estimate, risk and price]
+    direction LR
+    I[Solution Architect Agent] --> J[Estimation Agent] --> K[Resource Planning Agent] --> L[Risk & Quality: risk assessment] --> M[Financial Agent] --> R[Risk & Quality: final check]
+  end
+  H --> F2
+  F2 --> V{Basis validated?}
+  V -- No --> X[Orchestrator revises affected step]
+  X --> F2
+  V -- Yes --> DTO[Validated customer-safe data basis]
+  DTO --> N[Proposal Agent]
+  N --> TK[Final proposal check]
+  TK --> O{Approval from owner?}
+  O -- No --> X
+  O -- Yes --> P[Approved proposal]
+  P --> Q[Possible sending]
+```
+
+The workflow shows the recommended main order. The orchestrator shall be able to perform independent tasks in parallel and revise earlier drafts if new information changes the basis.
+
+## 2. Preparation for a customer meeting
+
+The user shall have access to a structured interview guide that covers:
+
+- The customer's business goals and expected value.
+- Functional requirements.
+- Existing systems.
+- Technical requirements and integrations.
+- Included and explicitly excluded functionality.
+- Timeline, budget and decision-makers.
+
+Advanced AI-assisted guidance during the meeting itself is deferred to phase 2.
+
+## 3. Meeting handling
+
+With documented consent, meetings shall be recorded and transcribed in Norwegian and English.
+
+The system shall be able to distinguish between speakers through speaker diarization. The speakers' actual identity must be confirmed if it cannot be determined with certainty.
+
+Meeting Intelligence Agent shall analyse the transcription together with meeting notes, email and other relevant documents.
+
+## 4. Requirements clarification
+
+Scope & Requirements Agent shall identify conflicting requirements, missing information, dependencies and unclear expectations.
+
+The user shall be able to answer questions directly, ask the agent to prepare an email to the customer, or postpone the clarification.
+
+Critical gaps shall block approval of the affected part of the requirements specification.
+
+## 5. Change management
+
+When the customer comes with new requests, the system shall examine whether the request:
+
+- Is already included in the approved scope.
+- Has previously been explicitly excluded.
+- Represents a change to an existing deliverable.
+- Should be treated as a new paid project phase.
+
+The agent shall propose a classification with justification and source reference. The final classification is approved by the user when it affects agreed commitments.
+
+No-cost changes shall also be registered.
+
+## 6. Approval flow
+
+The system shall have one common approval mechanism for all agents.
+
+The approval request shall show what is proposed, why it is proposed, what basis has been used, and what consequences the decision has.
+
+Approval, rejection or a request for change shall be registered in the audit log.
+
+## 7. Email communication
+
+The agents shall be able to prepare professional email drafts to customers.
+
+A dedicated email address for incoming and outgoing project communication shall be considered, with Resend as the provisional provider candidate.
+
+Incoming replies shall be linkable to the correct customer, project and scope. Sending requires the user's approval.
+
+Approved: Resend behind an internal `EmailService` interface, with approval-controlled sending. See `02-System-Architecture.md` chapter 15. Test sendings go to controlled test addresses.
+
+## 8. Quality gate and review (carried over from V3)
+
+Risk & Quality Agent is activated several times: for risk assessment before finance, for checking the calculation and scope after finance, and for the final proposal check before approval (approved). Before the proposal is presented for approval, a quality and risk check is carried out. If the result is not valid and feasible, the affected steps are revised or the user is asked for more information, and the flow is repeated from the step that is affected.
+
+The user reviews both the internal view (costs, margin, resource plan) and the customer-facing view of the proposal before approval. If the user rejects the proposal, a new revision is created and nothing is released. Blocking findings from Risk & Quality Agent prevent approval. If scope changes after approval, the affected approval is invalidated and affected calculations are redone.
+
+Proposal Agent only receives a validated, customer-safe data basis (Public Proposal DTO) built in the backend. In case of deviations the orchestrator goes back to the step that must be corrected, not necessarily the whole workflow. See the diagram in `02-System-Architecture.md` chapter 16.2.
+
+## 9. MVP flow (12 December 2026)
+
+In the MVP the orchestrator runs a simple chain that stops for the owner's approval before anything leaves the system:
+
+```mermaid
+flowchart TD
+  A[Meeting notes] --> B[Meeting Intelligence]
+  B --> C[Scope & Requirements]
+  C --> D[Solution Architect]
+  D --> E[Estimation]
+  E --> F[Resource Planning]
+  F --> G[Financial + calculator]
+  G --> H[Risk & Quality light]
+  H --> I[Proposal]
+  I --> J{Owner approves?}
+  J -- Yes --> K[Approved proposal]
+  J -- No --> C
+```
+
+Risk & Quality is light in the MVP: one review after Financial. It flags red margin, missing exclusions and estimates that deviate. The full flow earlier in the document applies later.

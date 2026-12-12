@@ -1,0 +1,152 @@
+# Document 04 – Data Model Specification
+
+**Project:** ScopePilot AI (proposed project name)  
+**File name:** `04-Data-Model.md`  
+**Revision:** v0.4  
+**Date:** 12 December 2026  
+**Status:** Draft for review
+
+## 1. Database technology
+
+PostgreSQL with Prisma ORM shall be used for structured data storage. Larger documents, audio recordings and other files shall be stored separately in document or object storage.
+
+The database shall be the authoritative source for approved business data.
+
+## 2. Core data models
+
+The following entities are proposed as the basis for the detailed database model:
+
+| Entity                  | Responsibility                                  |
+| ----------------------- | ----------------------------------------------- |
+| Customer                | Customer information and customer relationship  |
+| CustomerDecisionProfile | Documented decision and proposal preferences    |
+| Project                 | Overall customer project                        |
+| Scope                   | Independent deliverable or project phase        |
+| ScopeVersion            | Versioned delivery scope                        |
+| Meeting                 | Customer meetings                               |
+| MeetingConsent          | Consent to recording                            |
+| Transcript              | Transcriptions                                  |
+| TranscriptSegment       | Timestamped statements and speaker identity     |
+| SourceDocument          | Imported documents and email                    |
+| SourceReference         | Reference to a concrete source                  |
+| Decision                | Decisions and agreements                        |
+| Requirement             | Functional and non-functional requirements      |
+| ScopeExclusion          | Explicit boundaries                             |
+| OpenQuestion            | Unresolved questions                            |
+| Assumption              | Documented assumptions                          |
+| PRD                     | Product requirements specification              |
+| SolutionArchitecture    | Technical solution design                       |
+| DocumentVersion         | Document versions                               |
+| Employee                | Employee information                            |
+| Skill                   | Competence                                      |
+| EmployeeSkill           | The employee's competence profile               |
+| Availability            | Availability and absence                        |
+| ResourceAllocation      | Project allocation                              |
+| KnowledgeEntry          | Technical reference knowledge                   |
+| ComponentTemplate       | Reusable components                             |
+| EstimateBenchmark       | Reference estimates                             |
+| Estimate                | Overall estimate                                |
+| EstimateTask            | Detailed development tasks                      |
+| WorkPackage             | Customer-facing work packages                   |
+| Risk                    | Risk and consequence                            |
+| FinancialCalculation    | Financial calculation                           |
+| Proposal                | Customer proposal                               |
+| ProposalVersion         | Proposal versions                               |
+| CommercialAdjustment    | Discounts and commercial deviations             |
+| ApprovalRequest         | Approval requests                               |
+| AgentRun                | Agent runs                                      |
+| AgentTask               | Delegated agent tasks                           |
+| ToolCall                | Tool calls                                      |
+| AuditLog                | Audit history                                   |
+| ResourcePlan            | Preliminary resource plan (separate from confirmed ResourceAllocation) |
+| WorkflowJob             | Persistent job in the PostgreSQL-based job queue (approved) |
+
+## 3. Relations
+
+```mermaid
+erDiagram
+  CUSTOMER ||--o{ PROJECT : owns
+  PROJECT ||--o{ SCOPE : contains
+  PROJECT ||--o{ MEETING : includes
+  MEETING ||--o{ TRANSCRIPT : produces
+  TRANSCRIPT ||--o{ TRANSCRIPT_SEGMENT : contains
+  SCOPE ||--o{ SCOPE_VERSION : has
+  SCOPE_VERSION ||--o{ REQUIREMENT : defines
+  SCOPE ||--o{ SCOPE_EXCLUSION : records
+  SCOPE ||--o{ ESTIMATE : receives
+  ESTIMATE ||--o{ ESTIMATE_TASK : contains
+  ESTIMATE ||--o{ RESOURCE_PLAN : informs
+  RESOURCE_PLAN ||--o{ RESOURCE_ALLOCATION : contains
+  EMPLOYEE ||--o{ RESOURCE_ALLOCATION : receives
+  ESTIMATE ||--o{ FINANCIAL_CALCULATION : supports
+  SCOPE ||--o{ PROPOSAL : receives
+  PROPOSAL ||--o{ PROPOSAL_VERSION : has
+  AGENT_RUN ||--o{ AGENT_TASK : records
+  AGENT_TASK ||--o{ TOOL_CALL : executes
+```
+
+The diagram shows the most important relations and is a corrected overview diagram, not a complete physical database model. Transcript is a separate entity between Meeting and TranscriptSegment. Relation names are standardised to English verbs. The diagram has been reconstructed and must be checked. Check: the entities match the entity list above, and the first 16 relation names match, in order, the labels in the documentation agent's answer. The answer has 19 labels, this diagram 18. The last group (AgentRun, AgentTask, ToolCall) cannot be verified against the source, and who "contains" what there is guessed. Which nodes each label belongs to has been inferred, not read from the source. The full ER model must also include references, approval objects, document versions and financial calculations.
+
+## 4. Project phases and history
+
+One customer project shall be able to have several parallel scopes, with their own requirements, estimates, proposals, approvals and deliverables.
+
+An approved scope shall not be overwritten when the customer comes with new requests. Changes shall create a new version or a new scope, depending on the nature of the change.
+
+Closed scopes shall still be available as a historical knowledge base.
+
+## 5. Traceability
+
+A requirement or a decision shall be able to refer to one or more sources.
+
+A requirement originating in a meeting shall, for example, be traceable to a concrete meeting, a transcription, a timestamp and a documented statement.
+
+The system shall distinguish between the customer's actual statements and the agent's interpretation of them.
+
+## 6. Versioning and approval
+
+Approvals shall be linked to a specific version of a document, proposal, scope or other action.
+
+If the content is changed after approval, the system shall require a new approval where the change is significant.
+
+The final Prisma schema, data types, indexes and integrity rules remain.
+
+## 7. Data requirements carried over from V3
+
+V3 had a more detailed financial data model than the V4 basis for changes. The following requirements are carried over and shall be incorporated into the detailed Prisma model. Entity names below are proposals and must be clarified.
+
+- The relation model is proposed. IDs are stable.
+- Rates and catalogue entries shall be versioned and have a validity period (effective-dated).
+- All timestamps are stored with time zone. Capacity is calculated in the agreed working calendar.
+- Calculations are stored as immutable snapshots with the rate basis (rate snapshot), so that the result can be reproduced.
+- Internal financial data and customer-facing proposal data are stored separately, and Proposal Agent only reads customer-facing data.
+
+| V3 entity | Key fields in V3 | Corresponding V4 entity / proposal |
+| --- | --- | --- |
+| Employee | id, display_name, role, skills, active | Employee, Skill, EmployeeSkill (V4) |
+| Availability | employee_id, date, capacity_hours, committed_hours, absence_hours | Availability (V4) |
+| InternalRate | employee_id, effective_from, effective_to, loaded_hourly_cost, currency | New: cost rate with validity period (V4 mentions "approved cost rates") |
+| BillingRate | role, effective_from, effective_to, hourly_rate, currency | New: billing rate per role |
+| EstimationCatalog | id, task_type, technology, reuse_mode, low/base/high_hours, evidence, version | EstimateBenchmark / KnowledgeEntry (V4) |
+| ReusableComponent | id, name, version, stack, license, maturity, adaptation_notes | ComponentTemplate (V4) |
+| PricingPolicy | id, version, pricing_mode, margin_floor, risk_policy, rounding, currency | New: Financial Settings (target margin 35 %, buffer, rounding, currency) |
+| Project | id, customer_id, brief, target_dates, status | Project / Scope (V4) |
+| Milestone / Task | milestone, skill, acceptance_criteria, dependency_ids | EstimateTask and WorkPackage (V4) |
+| Estimate | task_id, version, low/base/high_hours, evidence_refs | Estimate / EstimateTask (V4) |
+| Assignment | task_id, employee_id, start, end, planned_hours | ResourceAllocation (V4) |
+| InternalCalculation | run_id, rate_snapshot, direct_cost, overhead, contingency, total_cost, margin | FinancialCalculation (V4), extended with snapshot fields |
+| PublicQuote | run_id, version, line_items, total, tax_treatment, terms, approval_status | Proposal / ProposalVersion (V4), customer-facing projection |
+| Run / Approval | id, stage, input_version, agent_version, status, reviewer, timestamp | AgentRun, AgentTask, ApprovalRequest (V4) |
+| HistoricalActual | task_type, technology, actual_hours, project_ref, quality_notes | New: historical actual hours for comparison with estimates |
+
+The database engine is chosen in V4 (PostgreSQL with Prisma). V3 had not chosen a database engine.
+
+## 8. MVP: JSON files and mock data
+
+In the MVP, data is stored as JSON/files in the repo, not in PostgreSQL. The entities in chapters 2 and 7 are the target model. Mock data is in `mockdata/` (everything synthetic):
+
+- `component-library.json`: components with coverage, original build hours and estimated integration hours on reuse (e.g. authentication: 26 hours originally (about 1,200 EUR internal cost), 4 hours on reuse, IP fee 30 %).
+- `team.json`: fictitious team with monthly salary, loaded cost, internal hourly cost and client rate per role (see `06-Finance-and-Estimation.md` chapter 11), with holidays and bookings per project over time.
+- `rate-cards.json`: synthetic rate cards (client rate per hour) for NO/UK and ES/IT.
+- `proposal-template.md`: fixed proposal template.
+- `golden-case-01.md`: one synthetic meeting with expected output.

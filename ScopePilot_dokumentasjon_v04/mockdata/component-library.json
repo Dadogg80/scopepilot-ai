@@ -1,0 +1,54 @@
+{
+  "schemaVersion": "0.1",
+  "note": "Synthetic example data. Amounts in EUR.",
+  "components": [
+    {
+      "id": "auth-basic",
+      "name": "Authentication (email and password, sessions)",
+      "covers": [
+        "login",
+        "logout",
+        "session handling",
+        "password reset"
+      ],
+      "originalBuildHours": 26,
+      "originalBuildCostEur": 1200,
+      "ipFeePercent": 30,
+      "originalBuildRole": "senior",
+      "integrationHoursOnReuse": 4,
+      "integrationRole": "senior",
+      "license": "internal",
+      "maturity": "production"
+    },
+    {
+      "id": "admin-dashboard-template",
+      "name": "Admin dashboard template",
+      "covers": [
+        "table view",
+        "filtering",
+        "user administration"
+      ],
+      "originalBuildHours": 30,
+      "originalBuildRole": "mid",
+      "integrationHoursOnReuse": 6,
+      "integrationRole": "mid",
+      "license": "internal",
+      "maturity": "production"
+    },
+    {
+      "id": "file-upload",
+      "name": "File upload",
+      "covers": [
+        "upload",
+        "virus-scan hook",
+        "storage"
+      ],
+      "originalBuildHours": 12,
+      "originalBuildRole": "mid",
+      "integrationHoursOnReuse": 3,
+      "integrationRole": "mid",
+      "license": "internal",
+      "maturity": "pilot"
+    }
+  ]
+}

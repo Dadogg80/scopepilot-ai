@@ -1,0 +1,108 @@
+# Document 09 – Architecture Decision Records & Decision Log
+
+**Project:** ScopePilot AI (proposed project name)  
+**File name:** `09-Decision-Log.md`  
+**Revision:** v0.4  
+**Date:** 12 December 2026  
+**Status:** Draft for review
+
+## 1. Decision register
+
+All significant product, technical and commercial decisions shall be documented with a unique ID, date, context, decision, justification, consequence and status.
+
+| ID      | Decision                                             | Status                |
+| ------- | ---------------------------------------------------- | --------------------- |
+| ADR-001 | Internal application for one user in the MVP         | Approved              |
+| ADR-002 | Synthetic customers, projects and employees          | Approved              |
+| ADR-003 | Microsoft Foundry as agent platform                  | Approved              |
+| ADR-004 | Next.js and TypeScript                               | Planned technical choice, used as the UI in the MVP (locally) |
+| ADR-005 | Integrated frontend and backend                      | Approved direction    |
+| ADR-006 | PostgreSQL and Prisma                                | Planned technical choice, deferred in the MVP (JSON/files first) |
+| ADR-007 | Dashboard as the main interface                      | Approved              |
+| ADR-008 | Orchestrator chat available from all pages           | Approved              |
+| ADR-009 | Central orchestration with specialist roles          | Approved              |
+| ADR-010 | High degree of agent autonomy                        | Approved              |
+| ADR-011 | Automatic start with pause function                  | Approved |
+| ADR-012 | Approval before external communication               | Approved              |
+| ADR-013 | Approval of changes to authoritative data            | Approved              |
+| ADR-014 | Several parallel scopes per project                  | Approved              |
+| ADR-015 | History and versioning of approved agreements        | Approved              |
+| ADR-016 | Explicit registration of excluded functionality      | Approved              |
+| ADR-017 | Traceability to meeting sources and documents        | Approved              |
+| ADR-018 | Norwegian and English transcription                  | Approved              |
+| ADR-019 | Speaker diarization                                  | Approved requirement  |
+| ADR-020 | Curated technical knowledge library                  | Approved              |
+| ADR-021 | Reuse of existing components                         | Approved              |
+| ADR-022 | Resource allocation across projects                  | Approved              |
+| ADR-023 | 35 % as standard target margin                       | Approved              |
+| ADR-024 | Configurable margin alerts                           | Approved and confirmed by the owner: green ≥ 35 %, yellow 25–35 %, red < 25 % |
+| ADR-025 | Strategic discounts are stored with justification    | Approved              |
+| ADR-026 | No automatic carry-over of discounts                 | Approved              |
+| ADR-027 | 14-day standard proposal validity                    | Approved              |
+| ADR-028 | Customer-oriented level of detail in proposals       | Approved              |
+| ADR-029 | Editable and versioned AI documents                  | Approved              |
+| ADR-030 | RAG as strategic architectural direction             | Approved direction |
+| ADR-031 | Simple data storage and information retrieval in the MVP | Approved: basic RAG, no vector database |
+| ADR-032 | Dedicated email communication                        | Planned               |
+| ADR-033 | Resend as email provider                             | Approved |
+| ADR-034 | Observability and tracing                            | Approved requirement  |
+| ADR-035 | Separate agent specifications                        | Approved              |
+| ADR-036 | Editable architecture diagrams                       | Approved              |
+| ADR-037 | Advanced document editor is deferred                 | Approved              |
+| ADR-038 | Advanced meeting coaching is deferred                | Approved              |
+| ADR-039 | Invoicing and payment follow-up are deferred         | Approved              |
+| ADR-040 | End-to-end test with synthetic customer              | Approved              |
+| ADR-041 | ScopePilot AI as project name                        | Proposed              |
+| ADR-042 | Internal calculation and customer price are kept separate. Proposal Agent only receives a validated, customer-facing projection (Public Proposal DTO) | Approved as a principle. The wording has not been reviewed by the owner |
+| ADR-043 | Decimal arithmetic, currency validation, explicit rounding, rates with validity period, immutable calculation snapshots and rejection of missing rates | Carried over from V3, approved as a principle. The wording has not been reviewed by the owner |
+| ADR-044 | Application-controlled, explicit orchestration with bounded, idempotent retries and step status persisted outside the model's context (cf. ADR-050 and ADR-052) | Carried over from V3, approved as a principle. The wording has not been reviewed by the owner |
+| ADR-045 | Value-based pricing (including the commercial value of reusable IP, cf. V3 BR-07) is permitted. Internal cost, target-margin-based price and approved customer price are kept as three separate values | Approved |
+| ADR-046 | Policy for missing information: block the affected task, not the whole project | Approved |
+| ADR-047 | Azure AI Speech with post-processing of recordings as the first transcription solution | Approved |
+| ADR-048 | Microsoft Entra ID for the internal user             | Deferred (the MVP has no login) |
+| ADR-049 | Local development first, then Azure Container Apps   | Approved. The MVP runs locally, Container Apps deferred |
+| ADR-050 | PostgreSQL-based job queue with a separate worker process | Deferred (the MVP uses a simple chain) |
+| ADR-051 | Resend behind the EmailService interface, classified as communication infrastructure | Approved |
+| ADR-052 | Reuse the existing Foundry project (GPT-4.1 mini is deployed). Explicit orchestration first. No test step, just one test call | Approved |
+| ADR-053 | Risk & Quality Agent: light in the MVP (one review after Financial). Full version (before and after finance and final check) later | Approved, changed 12 December |
+| ADR-054 | Permanent technical agent IDs independent of numbering | Approved |
+| ADR-055 | MVP scope: one user, local on a Mac, not enterprise. JSON/files instead of PostgreSQL, no Entra ID and no Container Apps until the need arises | Approved |
+| ADR-056 | The agents' MVP status: nine required (Meeting Intelligence kept separate from Scope & Requirements), three optional (Setup, Team Management, Technical Knowledge) that are replaced by mock files | Approved |
+| ADR-057 | Reused components are priced on actual integration hours + 5 % buffer plus a component/IP fee of 30 % of the new-build value (alternative B). Reason: the customer shall not take the whole benefit of the owner's templates and reusable components, and the margin gives room for discounts elsewhere. Reinstates the idea in V3 BR-07 that reusable IP has value of its own. General rule set with variables per component in `06`, chapter 12. The IP percentage is not lowered automatically once the build cost has been earned back. The authentication example is kept separate as an illustration | Approved |
+| ADR-058 | Buffer: 15 % on new work and 5 % on reuse, added to both cost and price (confirmed by the owner 12 December). Financial Agent never calculates itself | Approved |
+| ADR-059 | Cost cap per run (tokens) and possible consolidation of agents. To be taken up later | Approved |
+| ADR-060 | The repo is public (portfolio). GitHub secret scanning and push protection are switched on in step 0. Only synthetic data | Approved |
+| ADR-061 | Hosting split after the MVP: Next.js frontend on Vercel (free tier), agent chain/backend on Azure with the owner's credits, since long agent runs may hit the time limits of Vercel functions. The MVP still runs locally | Approved |
+| ADR-062 | A small FastAPI service connects the Next.js frontend (Vercel) to the Python agent chain (Azure). Applies to planning, no code yet | Approved |
+| ADR-063 | Pricing model: internal cost from fixed monthly salaries (loaded × 1.14 × 1.14, 1,690 productive hours per year, senior ≈ EUR 46.14/h). Customer price from a rate card per market. Margin is the result. Thresholds 35/25 flag proposals. Cost / 0.65 is only a minimum-price check. The rates 70/40/30/45/35/60 are customer rates (example for a lower market). Replaces price = cost / 0.65 from 12 December | Approved |
+| ADR-064 | The rate card for a lower market is kept (senior EUR 70/h etc.). Yellow margin (about 34 %) in cheaper markets is accepted. Yellow is a flag for the owner's review, not a block. Higher markets (NO/UK, senior about EUR 120/h) give green margin. Mock rate cards for NO/UK (senior 120, margin about 61.6 %) and ES/IT (existing card, margin about 34 %) are in `mockdata/rate-cards.json` and are open to adjustment | Approved |
+
+The statuses have been reconstructed from the conversation. They shall not be read as formally approved ADR documents where we only discussed an alternative.
+
+## 2. Unresolved decisions
+
+The most important remaining clarifications are policy for missing information, automatic start of agent work, the technical scope of RAG in the MVP, final margin alerts, transcription service, authentication, hosting, email provider and Foundry configuration.
+
+These shall not be presented as finally adopted solutions.
+
+All points that were previously unresolved have been decided (ADR-045–054 and the statuses above, approved by the owner on 12 December 2026). ADR-042–044 have been checked against V3 (BR-06, BR-07, the "Controls" chapter in pricing, orchestration and security boundaries), the V4 text and the documentation agent's answer. They agree with these sources. The wording is mine and has not been formally reviewed by the owner. Remaining open points:
+
+- Actual model ID, quota and Foundry configuration (verified in milestone 0).
+- Policy for loaded cost and avoidance of double counting.
+- Working calendars.
+- Export format for proposals.
+- Data retention periods.
+- Design of synthetic fixtures.
+- Email domain and inbound details for Resend.
+- For later: local secret scanning (pre-commit hook, gitleaks). GitHub secret scanning and push protection are moved to step 0 (ADR-060).
+- Cost cap per run and possible consolidation of agents (ADR-059).
+
+The earlier open points "pricing and reuse policy" and "how the Next.js UI connects to the Python/Foundry part in the MVP" have been resolved (ADR-057, ADR-063 and ADR-062).
+
+## 3. Documentation maintenance
+
+When a decision is made, the decision register shall be updated together with all affected specifications.
+
+A change in agent autonomy may, for example, affect the PRD, agent architecture, agent specifications, approval flow, API contracts and test plan.
+
+Documentation changes shall be part of the same version control as the associated implementation.

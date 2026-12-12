@@ -1,0 +1,15 @@
+%% Reconstructed from the diagrams rendered in the V4 text. The diagram source was not included, so nodes and arrows must be verified.
+flowchart TD
+  A[Agent proposes action] --> P[Backend Policy Engine]
+  P --> Q{Requires approval?}
+  Q -- No --> X[Execute allowed action]
+  Q -- Yes --> R[Create approval request]
+  R --> U[User reviews]
+  U -- Approve --> V[Validate action and version]
+  V --> Y[Execute approved action]
+  U -- Reject --> Z[Register rejection]
+  U -- Request change --> W[Agent revises proposal]
+  Z --> W
+  X --> L[(Audit Log)]
+  Y --> L
+  Z --> L

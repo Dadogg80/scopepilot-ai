@@ -1,0 +1,25 @@
+%% Reconstructed from the diagrams rendered in the V4 text. The diagram source was not included, so nodes and arrows must be verified.
+stateDiagram-v2
+  [*] --> pending
+  pending --> queued
+  pending --> cancelled
+  queued --> running
+  queued --> cancelled
+  running --> paused
+  paused --> running: resume
+  paused --> cancelled
+  running --> needs_clarification
+  needs_clarification --> running: information supplied
+  running --> awaiting_approval
+  awaiting_approval --> running: approved
+  awaiting_approval --> needs_revision: revision requested
+  awaiting_approval --> needs_revision: rejected
+  needs_revision --> running
+  running --> validating
+  validating --> completed
+  validating --> needs_revision
+  running --> failed
+  failed --> queued: safe retry
+  running --> cancelled
+  completed --> [*]
+  cancelled --> [*]

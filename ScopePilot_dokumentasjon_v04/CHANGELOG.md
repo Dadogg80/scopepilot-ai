@@ -1,0 +1,113 @@
+# Changelog V3 → V4
+
+12 December 2026. V3 (6 documents, English) has been merged with the V4 basis for changes (Norwegian). V4 applies where the two disagree. V1 and V2 have not been used. V3 is archived in `../archive/ScopePilot_documentation_v03/`.
+
+## What is new
+
+- The document set has been expanded from 6 to 11 documents: PRD, system architecture, agent architecture, data model, workflows, finance and estimation, development plan, test and quality plan, decision log, tool contracts and security/GenAIOps.
+- The agents have been expanded from 8 to 12 logical roles. New are Meeting Intelligence, Setup, Team & Resource Management and Technical Knowledge. Each agent has its own file in `agents/` with system instruction, tools and evaluation scenario.
+- Eight diagram files (`diagrams/*.mmd`) and several diagrams embedded in the documents.
+- Language: the whole documentation is in English (changed 12 December 2026 on the owner's instruction). The Norwegian V4 text and the Norwegian parts of the package have been translated. File names, IDs, numbers and technical names are unchanged, except that the document files now have English names (see "Language and file names" at the end).
+
+## Where the V3 content has been carried over
+
+| V3 | V4 |
+| --- | --- |
+| 01-business (BR-01–BR-10, success criteria) | `01-PRD.md` chapters 11–12. BR-09 has been changed |
+| 02-architecture (internal/customer-facing separation, orchestration, security boundaries) | `02` chapters 5 and 6, `03` chapter 2, `11` chapter 3 |
+| 03-agents (acceptance requirements and envelope) | Under "Acceptance requirements" in each agent file and in `10` chapter 3 |
+| 04-data (entities and tool contracts) | `04` chapter 7 (mapping to V4 entities), `10` chapter 5 |
+| 05-pricing (calculation rules, definitions, controls) | `06` chapter 10 |
+| 06-implementation (phases, T01–T09, open decisions) | `07` (carried-over requirements), `08` (T-025–T-030), `09` (ADR-042–044 and unresolved points) |
+
+## Conflicts and how they were resolved
+
+1. **External communication (BR-09).** V3: no automatic customer communication in the MVP. V4: email drafts and controlled sending via Resend, always after the user's approval. V4 applies.
+2. **Number of agents and numbering.** 8 → 12. All V3 agents have a new number (see the table in `03`).
+3. **Technology choices.** V3 had not chosen a database and had a separate backend. V4 uses integrated Next.js with PostgreSQL and Prisma. V4 applies.
+4. **Pricing.** V3 (BR-07): customer price need not follow internal effort, and fixed price may be value-based. V4: recommended sales price = cost / (1 − target margin 35 %). Resolved by the formula giving the *recommended* price and the owner being able to approve another price. Should be confirmed.
+5. **Phases vs. milestones.** V3 phases 0–4 replaced by V4 milestones 0–7. V3 details that are not covered are collected in `07`.
+6. **Acceptance tests.** V4 T-001–T-024 are kept. V3 T04–T09 have been added as T-025–T-030. V3 T01–T03 correspond to T-001, T-008 and T-010.
+7. **Order of Risk & Quality / Financial.** V3: finance before risk. V4: risk before finance. V4 applies, but Risk & Quality also checks financial calculations (cf. agent 08 input).
+
+## Update: answers to the 11 open points
+
+The documentation agent's answers have been incorporated. **The owner approved all recommendations on 12 December 2026**, and they now stand as "Approved" in the documents.
+
+| # | Point | Incorporated as | Where |
+| --- | --- | --- | --- |
+| 1 | PRD, detailed requirements | 79 requirements with ID (14 meetings, 13 knowledge, 16 resources, 19 finance, 17 proposals) with phases and acceptance criteria | `01` ch. 13 |
+| 2 | Customer communication | Approval-controlled email allowed, Resend counted as communication infrastructure, test sendings to test addresses | `02` ch. 15, `01` BR-09 |
+| 3 | Pricing | Three values: internal cost, target-margin-based price (reference), approved customer price. Value-based price allowed. ADR-045 | `06` ch. 10.2 |
+| 4 | Margin alerts | Green ≥ 35 %, yellow 25–35 %, red < 25 % (blocks until the owner approves). Configurable. ADR-024 | `06` ch. 7 |
+| 5 | Financial example | 100,000 + 10,000 buffer = 110,000, sales price 169,230.77, contribution 59,230.77 | `06` ch. 6 |
+| 6 | Authentication estimates | 40/12/4 hours kept. 8 hours marked as a project example, not a general reference | `06` ch. 1 and 10.6 |
+| 7 | Risk and finance | Risk & Quality runs before finance, after finance and at final check. ADR-053 | `03` ch. 11, `05`, diagram |
+| 8 | Agent roles | 12 roles with V4 numbering and technical IDs (e.g. `financial-agent`). ADR-054 | `03` ch. 9 and 12, `agents/` |
+| 9 | ADR-042–044 | Principles approved in the answer, but the agent has not seen the wording. The wording in `09` is my formulation from V3 and awaits review | `09` |
+| 10 | Diagrams | New ER diagram (Transcript as a separate entity), new status diagram, workflow with risk before and after finance, new security boundary (Public Proposal DTO), job queue | `diagrams/`, `02`, `04` |
+| 11.1–11.9 | Auto-start, missing info, RAG, transcription, Entra ID, hosting, job queue, Resend, Foundry | See ADR-046–052 and the table in `02` ch. 2 and 20 | `02`, `07`, `09` |
+
+New tests T-031–T-035 have been added in `08`. Example: red margin blocks, Proposal Agent sees only the Public DTO, rejected approval is never performed.
+
+Note on technical agent IDs: only `financial-agent` was mentioned by the agent. The others follow the same pattern and are my proposals.
+
+## Still unclear
+
+- ADR-042–044 have been checked against V3, V4 and the answer and agree. The wording is mine and has not been formally reviewed by the owner.
+- The diagrams have been reconstructed and must be checked. The ER diagram has been checked: entities and 16 of 19 relation names match the answer. The relations around AgentRun, AgentTask and ToolCall cannot be verified.
+- Actual model ID, quota and Foundry configuration (verified in milestone 0), policy for loaded cost, working calendars, export format for proposals, retention periods, fixtures and email domain.
+- Text that was written as conversation comments has been removed or neutralised.
+
+## Update 12 December (MVP scope and decisions)
+
+Agreed with the owner and incorporated in `02`–`09`, the agent files and `mockdata/`.
+
+- **Scope:** One user, MVP, local on a Mac, not enterprise. PostgreSQL, Entra ID and Container Apps deferred. JSON/files are enough. Foundry is set up (GPT-4.1 mini), so no test phase, just one test call. Changes the status of ADR-004, 006, 048, 049, 050, 052. New ADR-055.
+- **Step 0:** Public GitHub repo with secret scanning and push protection, `AGENTS.md`, `.gitignore`, Python venv, Foundry SDK and `.env`. See `07`. Nothing has been pushed.
+- **Agents:** Nine required, three optional. Meeting Intelligence is kept separate. Risk & Quality is light (one review after Financial), which replaces "before and after" from ADR-053 for the MVP. ADR-056.
+- **Calculator (revised, see "Pricing model changed" below):** Buffer 15 % new and 5 % reuse. Reuse is priced on integration hours + 30 % IP fee (ADR-057). Currency in the MVP is EUR. T-036 and T-037 use the example in `06`, chapter 11.
+- **Mock data:** Component library, team (EUR/hour, holidays and bookings), proposal template and golden case 01 (cost 2,309.56, price 4,048.50, margin 42.95 %, green).
+- **Tests:** T-036–T-041.
+- **Later:** Cost cap per run and consolidation of agents (ADR-059), local secret scanning.
+
+**Margin thresholds confirmed by the owner 12 December:** green ≥ 35 %, yellow 25 % to below 35 %, red < 25 % (flags the proposal for the owner's review). Removes "to be reassessed" in `06` and `09`.
+
+**Notes:**
+- The reuse pricing narrows V3 BR-07 (value of reusable IP) for reused components. The owner's approval of deviations is still possible.
+- Hosting split confirmed by the owner (ADR-061): Next.js frontend on Vercel (free tier), agent chain/backend on Azure with credits, because of time limits on Vercel functions. Applies after the MVP.
+- Next.js is the UI in the MVP and runs locally (confirmed by the owner, corrected from the earlier assumption of deferral). The connection between Next.js (Vercel) and the Python agent chain (Azure) goes through a small FastAPI service (ADR-062, approved by the owner). The team rates in the mock data have been confirmed by the owner (senior 70, mid 40, junior 30, designer 45, tester 35, PM 60 EUR/h).
+- The team's names, bookings and the golden case are my example data (synthetic). The 2027 dates were chosen to be after today.
+- Buffer is calculated on the hourly cost.
+
+## Pricing model changed (12 December, approved by the owner)
+
+- The rates 70/40/30/45/35/60 EUR/h were meant as **customer rates**, not internal costs. They are now an example rate card for a lower market.
+- **Internal cost** from fixed monthly salaries (mock: senior 5,000, mid 2,860, junior 2,140, designer 3,210, tester 2,500, PM 4,290 EUR). Loaded = salary × 1.14 × 1.14 (holiday pay 12 %, pension 2 %, employer's tax 14 %). 1,690 productive hours per year. Senior ≈ EUR 46.14/h. See `06`, chapter 11, and `mockdata/team.json`.
+- **Customer price** from a rate card per market. Margin is the result. Thresholds 35/25 still apply. Cost / 0.65 is only a minimum-price check. ADR-063.
+- **Golden case 01 recalculated:** cost 2,309.56, price 4,048.50 (incl. 546.00 IP fee), contribution 1,738.94, margin 42.95 % (green).
+- **Rule set for reuse** (`06`, ch. 12) is general, with variables per component (build hours, integration hours, rate, IP percentage). The proposal to lower the IP percentage after payback was removed on the owner's decision. The example is in a separate subchapter. The owner's example: authentication originally EUR 1,200 internally (26 h), reuse costs us 193.79, a new build for the customer 2,093.00, our price 840.00 (294.00 + 546.00 IP), customer's saving 1,253.00, margin 76.9 %. Replaces the 20 h example. T-036 and T-037, the component library and `04` have been updated.
+- **Reuse decided: B** (integration + 30 % IP fee), ADR-057 Approved. The owner does not want the customer to take the whole benefit of templates and components, and the margin gives room for discounts. Reinstates V3 BR-07. Golden case 01 updated: price 4,048.50, contribution 1,738.94, margin 42.95 % (green).
+- **Rate cards kept (ADR-064):** the lower-market rates stand, and yellow margin (about 34 %) is accepted as a flag, not a block. NO/UK (senior about EUR 120/h) gives green margin (about 61.6 %).
+- **Rate cards filled in (mock data, `mockdata/rate-cards.json`):** NO/UK senior 120, mid 69, junior 51, designer 77, tester 60, PM 103 (margin about 61.6 %). ES/IT is the existing card 70/40/30/45/35/60 (margin about 34 %). Open to adjustment.
+- Buffer on both cost and price is confirmed by the owner (ADR-058).
+- **Example 2 in `06`:** frontend from scratch (designer 20 h, mid 55 h, tester 10 h, buffer 15 %): cost 2,615.73, price 3,967.50, margin 34.07 % (yellow), minimum price 4,024.20.
+
+## Language and file names (12 December, owner's instruction)
+
+All documentation shall be in English. The whole V4 package has been translated, and `ENDRINGSLOGG-V4.md` has been renamed to `CHANGELOG.md`. The document files now have English names:
+
+| Earlier name | Name now |
+| --- | --- |
+| `02-Systemarkitektur.md` | `02-System-Architecture.md` |
+| `03-Agentarkitektur.md` | `03-Agent-Architecture.md` |
+| `04-Datamodell.md` | `04-Data-Model.md` |
+| `05-Arbeidsflyter.md` | `05-Workflows.md` |
+| `06-Okonomi-og-estimering.md` | `06-Finance-and-Estimation.md` |
+| `07-Utviklingsplan.md` | `07-Development-Plan.md` |
+| `08-Test-og-kvalitetsplan.md` | `08-Test-and-Quality-Plan.md` |
+| `09-Beslutningslogg.md` | `09-Decision-Log.md` |
+| `10-Agent-Tools-og-API-Contracts.md` | `10-Agent-Tools-and-API-Contracts.md` |
+| `11-Security-og-GenAIOps.md` | `11-Security-and-GenAIOps.md` |
+
+Unchanged: `01-PRD.md`, the agent file names, the folder name `ScopePilot_dokumentasjon_v04/` (the backend reads `mockdata/` from this path) and the JSON keys and role values in `mockdata/`. The mock data text values (names of components, notes) have been translated. In `09` the two open points that had been resolved earlier (pricing and reuse policy, and the connection between Next.js and Python/Foundry) have been moved to a note instead of the open list. In `agents/Financial.md` the MVP status now describes the current pricing model.

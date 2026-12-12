@@ -1,0 +1,26 @@
+%% Reconstructed from the diagrams rendered in the V4 text. The diagram source was not included, so nodes and arrows must be verified.
+flowchart TD
+  subgraph F1[1. Customer intake]
+    direction LR
+    A[Customer enquiry] --> B[Create customer and project] --> C[Customer meeting and document collection] --> D[Meeting Intelligence Agent]
+  end
+  F1 --> E[Scope & Requirements Agent]
+  E --> F{Critical clarifications?}
+  F -- Yes --> G[Clarify with user or customer]
+  G --> E
+  F -- No --> H[Approved PRD]
+  subgraph F2[2. Solution, estimate, risk and price]
+    direction LR
+    I[Solution Architect Agent] --> J[Estimation Agent] --> K[Resource Planning Agent] --> L[Risk & Quality: risk assessment] --> M[Financial Agent] --> R[Risk & Quality: final check]
+  end
+  H --> F2
+  F2 --> V{Basis validated?}
+  V -- No --> X[Orchestrator revises affected step]
+  X --> F2
+  V -- Yes --> DTO[Validated customer-safe data basis]
+  DTO --> N[Proposal Agent]
+  N --> TK[Final proposal check]
+  TK --> O{Approval from owner?}
+  O -- No --> X
+  O -- Yes --> P[Approved proposal]
+  P --> Q[Possible sending]

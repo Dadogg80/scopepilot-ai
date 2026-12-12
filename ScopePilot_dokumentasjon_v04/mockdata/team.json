@@ -1,0 +1,120 @@
+{
+  "schemaVersion": "0.1",
+  "currency": "EUR",
+  "note": "Synthetic example data. No real people. costRatePerHour is internal cost, clientRatePerHour is the client rate from the rate card (lower market).",
+  "weeklyHours": 37.5,
+  "people": [
+    {
+      "id": "sr-01",
+      "name": "Kari Senior",
+      "role": "senior",
+      "costRatePerHour": 46.14,
+      "holidays": [
+        {
+          "from": "2027-02-22",
+          "to": "2027-02-26"
+        }
+      ],
+      "bookings": [
+        {
+          "project": "PRJ-A",
+          "from": "2027-01-04",
+          "to": "2027-01-29",
+          "percent": 50
+        }
+      ],
+      "monthlySalary": 5000,
+      "loadedMonthlyCost": 6498.0,
+      "clientRatePerHour": 70
+    },
+    {
+      "id": "md-01",
+      "name": "Ola Mellom",
+      "role": "mid",
+      "costRatePerHour": 26.39,
+      "holidays": [],
+      "bookings": [
+        {
+          "project": "PRJ-B",
+          "from": "2027-01-04",
+          "to": "2027-01-22",
+          "percent": 100
+        }
+      ],
+      "monthlySalary": 2860,
+      "loadedMonthlyCost": 3716.86,
+      "clientRatePerHour": 40
+    },
+    {
+      "id": "jr-01",
+      "name": "Per Junior",
+      "role": "junior",
+      "costRatePerHour": 19.75,
+      "holidays": [],
+      "bookings": [],
+      "monthlySalary": 2140,
+      "loadedMonthlyCost": 2781.14,
+      "clientRatePerHour": 30
+    },
+    {
+      "id": "ds-01",
+      "name": "Dina Design",
+      "role": "designer",
+      "costRatePerHour": 29.62,
+      "holidays": [],
+      "bookings": [
+        {
+          "project": "PRJ-A",
+          "from": "2027-01-04",
+          "to": "2027-01-15",
+          "percent": 100
+        },
+        {
+          "project": "PRJ-A",
+          "from": "2027-02-08",
+          "to": "2027-02-19",
+          "percent": 100
+        }
+      ],
+      "monthlySalary": 3210,
+      "loadedMonthlyCost": 4171.72,
+      "clientRatePerHour": 45
+    },
+    {
+      "id": "ts-01",
+      "name": "Tor Test",
+      "role": "tester",
+      "costRatePerHour": 23.07,
+      "holidays": [],
+      "bookings": [],
+      "monthlySalary": 2500,
+      "loadedMonthlyCost": 3249.0,
+      "clientRatePerHour": 35
+    },
+    {
+      "id": "pm-01",
+      "name": "Pia Prosjekt",
+      "role": "pm",
+      "costRatePerHour": 39.59,
+      "holidays": [],
+      "bookings": [
+        {
+          "project": "PRJ-A",
+          "from": "2027-01-04",
+          "to": "2027-03-31",
+          "percent": 30
+        }
+      ],
+      "monthlySalary": 4290,
+      "loadedMonthlyCost": 5575.28,
+      "clientRatePerHour": 60
+    }
+  ],
+  "costModel": {
+    "holidayPay": 0.12,
+    "pension": 0.02,
+    "employerTax": 0.14,
+    "productiveHoursPerYear": 1690,
+    "formula": "loaded = salary * 1.14 * 1.14; hourly = loaded * 12 / 1690"
+  }
+}

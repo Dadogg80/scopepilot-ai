@@ -1,0 +1,20 @@
+%% Reconstructed from the diagrams rendered in the V4 text. The diagram source was not included, so nodes and arrows must be verified. Checked 12 December: entities and the first 16 relation names match the documentation agent's answer. The relations around AGENT_RUN, AGENT_TASK and TOOL_CALL cannot be verified.
+erDiagram
+  CUSTOMER ||--o{ PROJECT : owns
+  PROJECT ||--o{ SCOPE : contains
+  PROJECT ||--o{ MEETING : includes
+  MEETING ||--o{ TRANSCRIPT : produces
+  TRANSCRIPT ||--o{ TRANSCRIPT_SEGMENT : contains
+  SCOPE ||--o{ SCOPE_VERSION : has
+  SCOPE_VERSION ||--o{ REQUIREMENT : defines
+  SCOPE ||--o{ SCOPE_EXCLUSION : records
+  SCOPE ||--o{ ESTIMATE : receives
+  ESTIMATE ||--o{ ESTIMATE_TASK : contains
+  ESTIMATE ||--o{ RESOURCE_PLAN : informs
+  RESOURCE_PLAN ||--o{ RESOURCE_ALLOCATION : contains
+  EMPLOYEE ||--o{ RESOURCE_ALLOCATION : receives
+  ESTIMATE ||--o{ FINANCIAL_CALCULATION : supports
+  SCOPE ||--o{ PROPOSAL : receives
+  PROPOSAL ||--o{ PROPOSAL_VERSION : has
+  AGENT_RUN ||--o{ AGENT_TASK : records
+  AGENT_TASK ||--o{ TOOL_CALL : executes

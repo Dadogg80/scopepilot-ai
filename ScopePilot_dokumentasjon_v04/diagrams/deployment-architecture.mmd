@@ -1,0 +1,20 @@
+%% Reconstructed from the diagrams rendered in the V4 text. The diagram source was not included, so nodes and arrows must be verified.
+flowchart TD
+  subgraph Azure
+    FP[Microsoft Foundry Project] --> MD[Model Deployment]
+    PG[(PostgreSQL)]
+    BS[(Blob Storage)]
+    KV[Key Vault]
+    AM[Azure Monitor]
+  end
+  subgraph Development
+    LOC[Local development environment] --> GH[GitHub Repository]
+    GH --> GA[GitHub Actions CI/CD]
+  end
+  GA --> HOST[Next.js Hosting - Azure Container Apps]
+  HOST --> FP
+  HOST --> PG
+  HOST --> BS
+  HOST --> KV
+  HOST --> EP[Email Provider]
+  HOST -.-> AM

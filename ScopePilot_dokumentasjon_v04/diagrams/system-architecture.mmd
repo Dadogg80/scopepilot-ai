@@ -1,0 +1,18 @@
+%% Reconstructed from the diagrams rendered in the V4 text. The diagram source was not included, so nodes and arrows must be verified.
+flowchart TD
+  U[Internal user] --> W[Next.js Dashboard]
+  W --> C[AI chat]
+  W --> B[Next.js Backend]
+  C --> B
+  B --> F[Microsoft Foundry]
+  F --> O[Orchestrator]
+  O --> S[Specialist agents]
+  S --> T[Agent Tools]
+  T --> B
+  B --> P[(PostgreSQL)]
+  B --> DS[(Document Storage)]
+  B --> K[(Technical Knowledge Library)]
+  B --> A[Approval Engine]
+  A --> E[Email Service]
+  B -.-> OBS[Observability]
+  F -.-> OBS

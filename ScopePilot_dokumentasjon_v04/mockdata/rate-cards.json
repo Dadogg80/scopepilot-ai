@@ -1,0 +1,29 @@
+{
+  "schemaVersion": "0.1",
+  "currency": "EUR",
+  "note": "Synthetic mock rate cards (client rate per hour), open to adjustment. Internal hourly cost is in team.json.",
+  "markets": {
+    "NO-UK": {
+      "label": "Norway and United Kingdom",
+      "ratePerHour": {
+        "senior": 120,
+        "mid": 69,
+        "junior": 51,
+        "designer": 77,
+        "tester": 60,
+        "pm": 103
+      }
+    },
+    "ES-IT": {
+      "label": "Spain and Italy",
+      "ratePerHour": {
+        "senior": 70,
+        "mid": 40,
+        "junior": 30,
+        "designer": 45,
+        "tester": 35,
+        "pm": 60
+      }
+    }
+  }
+}

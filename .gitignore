@@ -1,0 +1,37 @@
+# Secrets and environment variables
+.env
+.env.*
+!.env.example
+*.env
+.envrc
+
+# Keys and certificates
+*.pem
+*.key
+*.p12
+*.pfx
+*.crt
+*.cer
+id_rsa*
+id_ed25519*
+
+# Credentials and local settings
+credentials*.json
+secrets.*
+*.secret
+*.secrets
+service-account*.json
+.azure/
+local.settings.json
+.claude/settings.local.json
+
+# System files and dependencies
+.DS_Store
+node_modules/
+.next/
+
+# Python
+.venv/
+__pycache__/
+*.pyc
+.pytest_cache/

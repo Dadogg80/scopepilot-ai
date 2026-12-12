@@ -1,0 +1,58 @@
+"""Reads the synthetic mock data from the V4 documentation."""
+
+from __future__ import annotations
+
+import json
+from decimal import Decimal
+from pathlib import Path
+
+from .pricing import Component, CostModel
+
+MOCKDATA_DIR = Path(__file__).resolve().parents[2] / "ScopePilot_dokumentasjon_v04" / "mockdata"
+
+
+def _load(name: str) -> dict:
+    text = (MOCKDATA_DIR / name).read_text(encoding="utf-8")
+    return json.loads(text, parse_float=Decimal, parse_int=Decimal)
+
+
+def cost_model() -> CostModel:
+    values = _load("team.json")["costModel"]
+    return CostModel(
+        holiday_pay=values["holidayPay"],
+        pension=values["pension"],
+        employer_tax=values["employerTax"],
+        productive_hours_per_year=values["productiveHoursPerYear"],
+    )
+
+
+def cost_rates() -> dict[str, Decimal]:
+    rates: dict[str, Decimal] = {}
+    for person in _load("team.json")["people"]:
+        role, rate = person["role"], person["costRatePerHour"]
+        if rates.setdefault(role, rate) != rate:
+            raise ValueError(f"Several internal hourly costs for role '{role}'")
+    return rates
+
+
+def client_rates(market: str) -> dict[str, Decimal]:
+    cards = _load("rate-cards.json")
+    if cards["currency"] != _load("team.json")["currency"]:
+        raise ValueError("Rate card and team use different currencies")
+    if market not in cards["markets"]:
+        raise ValueError(f"Unknown market '{market}'")
+    return cards["markets"][market]["ratePerHour"]
+
+
+def component(component_id: str) -> Component:
+    for item in _load("component-library.json")["components"]:
+        if item["id"] == component_id:
+            return Component(
+                id=component_id,
+                build_hours=item["originalBuildHours"],
+                build_role=item["originalBuildRole"],
+                integration_hours=item["integrationHoursOnReuse"],
+                integration_role=item["integrationRole"],
+                ip_fee_percent=item.get("ipFeePercent", Decimal("30")),
+            )
+    raise ValueError(f"Unknown component '{component_id}'")
