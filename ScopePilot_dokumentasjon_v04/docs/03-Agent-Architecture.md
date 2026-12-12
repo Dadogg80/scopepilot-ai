@@ -139,6 +139,10 @@ In case of deviations the orchestrator goes back to the step that actually needs
 
 The agents' identity shall not depend on the numbering. Each agent has a permanent technical ID (see the table in chapter 9), used in `agentId` in the result format.
 
+## 12b. Agent hosting (approved, ADR-065)
+
+The agents are hosted in Foundry Agent Service, not defined in code. Instructions and the JSON schema are configured in the Foundry portal and called from the Python backend by agent name or ID via `AIProjectClient`. The model deployment is `gpt-4.1-mini`. The owner writes the agent code himself. The instruction in each `agents/*.md` file is the source of truth, because prompts in the portal are outside Git. The Foundry configuration must be kept identical to it, and the instruction version is registered per run (chapter 8).
+
 ## 13. MVP status per agent (12 December 2026)
 
 | No. | Agent | MVP status | Note |

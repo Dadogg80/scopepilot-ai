@@ -126,6 +126,10 @@ The final technical orchestration mechanism must be verified against the availab
 
 Orchestration starts with explicit sequential dependencies, bounded retries and persisted state per step (carried over from V3). Independent research and analysis is parallelised only when it adds value.
 
+### 5.0 Agent hosting (ADR-065)
+
+The agents are hosted in Foundry Agent Service on the model deployment `gpt-4.1-mini`. Each agent's instructions and JSON output schema are configured in the Foundry portal. The Python backend calls an agent by name or ID through `AIProjectClient` and validates the result against the common result format (`10-Agent-Tools-and-API-Contracts.md` chapter 3). The backend still owns tools, approvals and calculations. Because prompts live outside Git, the instructions in `agents/*.md` are the source of truth, and the Foundry configuration shall mirror them (instruction text and version recorded in each run).
+
 ### 5.1 Logical agent roles
 
 ```mermaid

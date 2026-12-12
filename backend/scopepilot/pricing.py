@@ -9,6 +9,8 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from decimal import ROUND_CEILING, ROUND_HALF_UP, Decimal
 
+from . import telemetry
+
 CENT = Decimal("0.01")
 ZERO = Decimal("0")
 
@@ -117,6 +119,21 @@ def calculate_quote(
     reuse: Sequence[Component] = (),
     discount: Decimal = ZERO,
     policy: Policy = Policy(),
+) -> Quote:
+    with telemetry.span("calculator.quote") as current:
+        quote = _calculate_quote(cost_rates, client_rates, new_work, reuse, discount, policy)
+        current.set_attribute("margin.pct", float(quote.margin_percent))
+        current.set_attribute("margin.status", quote.status)
+        return quote
+
+
+def _calculate_quote(
+    cost_rates: Mapping[str, Decimal],
+    client_rates: Mapping[str, Decimal],
+    new_work: Sequence[WorkLine],
+    reuse: Sequence[Component],
+    discount: Decimal,
+    policy: Policy,
 ) -> Quote:
     new_cost = new_price = ZERO
     for line in new_work:

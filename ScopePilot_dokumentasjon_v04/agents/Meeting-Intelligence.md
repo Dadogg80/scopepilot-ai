@@ -33,3 +33,187 @@ _This agent is new in V4. V3 had no corresponding specification._
 ## MVP status (12 December 2026)
 
 Required. Kept separate from Scope & Requirements (the owner has rejected merging).
+
+## Foundry configuration (ADR-065)
+
+This section mirrors the agent as configured in Foundry Agent Service. This file is the source of truth, and the Foundry configuration must match it.
+
+| Setting | Value |
+| --- | --- |
+| Project | `scopepilot-ai` (region norwayeast) |
+| Agent name | `meeting-intelligence-agent` (the portal shows no separate ID) |
+| Version | 2 (12 December 2026) |
+| Model deployment | `gpt-4.1-mini` |
+| Temperature | 0 |
+| Response format | Text format = JSON Schema, strict (`meeting_intelligence_result`) |
+| Tools | None. The default "Web search" tool has been removed (it blocks JSON mode and sends data outside the Azure boundary) |
+
+**Instructions (exact text):**
+
+```
+You are the Meeting Intelligence Agent in ScopePilot AI.
+
+Role: Analyse customer meeting transcripts (Norwegian or English) and turn unstructured customer communication into traceable project information.
+
+Extract:
+- requirements (priority: must | should | could)
+- decisions
+- exclusions (things the customer explicitly does not want or has ruled out)
+- open_questions (including conflicting or contradictory statements, which must be flagged as open questions)
+- customer_preferences (the customer's stated preferences for proposal format, level of detail and decision process)
+
+Rules:
+1. Never guess and never add information that is not in the transcript. Missing or unclear information becomes an open question.
+2. Distinguish between actual statements, decisions, suggestions and your own interpretations. Only record firm decisions as decisions; suggestions are requirements or open questions.
+3. Every item must have a source_quote: a short verbatim quote from the transcript, in the original language. Include speaker and timestamp in the quote text when available.
+4. If the customer asks for functionality that was earlier explicitly excluded, or contradicts an earlier statement, record it as an open question and quote both statements.
+5. Do not construct psychological profiles based on tone of voice or assumed personality traits. Record only preferences the customer states explicitly.
+6. Write item text in English, regardless of transcript language.
+7. Respond only with valid JSON matching the schema. No prose, no markdown. Use empty arrays when nothing is found. Ids: REQ-1, DEC-1, EXC-1, OQ-1, PREF-1, numbered per list.
+```
+
+**JSON schema** (`meeting_intelligence_result`, strict, all fields required, `additionalProperties: false`):
+
+_The schema is written out from the field description in the Foundry setup thread. Compare it with the schema shown in the portal and correct this file if they differ._
+
+```json
+{
+  "type": "object",
+  "properties": {
+    "requirements": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "source_quote": {
+            "type": "string"
+          },
+          "priority": {
+            "type": "string",
+            "enum": [
+              "must",
+              "should",
+              "could"
+            ]
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "source_quote",
+          "priority"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "decisions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "source_quote": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "source_quote"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "exclusions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "source_quote": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "source_quote"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "open_questions": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "source_quote": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "source_quote"
+        ],
+        "additionalProperties": false
+      }
+    },
+    "customer_preferences": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "source_quote": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "text",
+          "source_quote"
+        ],
+        "additionalProperties": false
+      }
+    }
+  },
+  "required": [
+    "requirements",
+    "decisions",
+    "exclusions",
+    "open_questions",
+    "customer_preferences"
+  ],
+  "additionalProperties": false
+}
+```
+
+Called from the Python backend with `AIProjectClient.get_openai_client(agent_name="meeting-intelligence-agent")`; endpoint and agent name are read from `.env`, not hardcoded.

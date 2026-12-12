@@ -21,7 +21,7 @@ The MVP is for one user, runs locally and is not enterprise. PostgreSQL, Entra I
 
 **Step 1: calculators and test data.** Deterministic calculators with unit tests (T-036, T-037), mock data (`mockdata/`) and golden case 01.
 
-**Step 2: the agent chain.** Orchestrator, Meeting Intelligence, Scope & Requirements, Solution Architect, Estimation, Resource Planning, Financial, Risk & Quality (light) and Proposal, with a stop for approval. See `03-Agent-Architecture.md` chapter 13.
+**Step 2: the agent chain.** Orchestrator, Meeting Intelligence, Scope & Requirements, Solution Architect, Estimation, Resource Planning, Financial, Risk & Quality (light) and Proposal, with a stop for approval. Each agent is hosted in Foundry Agent Service (ADR-065): instructions and JSON schema are set in the Foundry portal from the matching `agents/*.md` file, and the Python backend calls the agent by name or ID via `AIProjectClient`. The owner writes the agent code. See `03-Agent-Architecture.md` chapters 12b and 13.
 
 **Step 3: local UI.** Next.js runs locally as the MVP UI (ADR-004). The connection to Python/Foundry goes through a small FastAPI service (ADR-062). PostgreSQL, Prisma, Entra ID and hosting are deferred.
 

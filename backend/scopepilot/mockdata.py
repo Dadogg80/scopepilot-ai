@@ -56,3 +56,13 @@ def component(component_id: str) -> Component:
                 ip_fee_percent=item.get("ipFeePercent", Decimal("30")),
             )
     raise ValueError(f"Unknown component '{component_id}'")
+
+
+def golden_transcript() -> str:
+    """The meeting input of golden case 01, without the expected output."""
+    text = (MOCKDATA_DIR / "golden-case-01.md").read_text(encoding="utf-8")
+    _, found, rest = text.partition("\n## Input:")
+    body = rest.partition("\n")[2].partition("\n## ")[0].strip()
+    if not found or not body:
+        raise ValueError("No meeting input found in golden-case-01.md")
+    return body

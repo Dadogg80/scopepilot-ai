@@ -93,6 +93,25 @@ Agreed with the owner and incorporated in `02`–`09`, the agent files and `mock
 - Buffer on both cost and price is confirmed by the owner (ADR-058).
 - **Example 2 in `06`:** frontend from scratch (designer 20 h, mid 55 h, tester 10 h, buffer 15 %): cost 2,615.73, price 3,967.50, margin 34.07 % (yellow), minimum price 4,024.20.
 
+## Agent hosting decided (12 December, approved by the owner)
+
+- **ADR-065:** The agents are hosted in Foundry Agent Service (option B), with instructions and JSON schema configured in the Foundry portal and called from the Python backend by name or ID via `AIProjectClient`. Model deployment `gpt-4.1-mini`. The owner writes the agent code himself. Option A (agents defined in code) was rejected.
+- **Trade-off:** prompts live outside Git. Each agent's instruction in `agents/*.md` is therefore the source of truth, and the Foundry configuration must mirror it.
+- Updated: `02` (new chapter 5.0), `03` (new chapter 12b), `07` (step 2), `09` (ADR-065).
+
+## Foundry agents created (12 December)
+
+- Two agents now exist in Foundry project `scopepilot-ai`: `meeting-intelligence-agent` (version 2) and `scope-requirements-agent` (version 3). Both use `gpt-4.1-mini`, temperature 0, strict JSON schema and no tools.
+- Their exact instructions and JSON schemas are mirrored in a new "Foundry configuration" section in `agents/Meeting-Intelligence.md` and `agents/Scope-and-Requirements.md` (ADR-065: the agent files are the source of truth).
+- Scope & Requirements v3: deferred or excluded items appear only in `out_of_scope`, never also as a requirement (decided by the owner after a test where reporting appeared in both).
+- The JSON schemas in the files are the exact ones saved in Foundry (strict mode).
+
+## Scope & Requirements agent v6 (12 December)
+
+- `scope-requirements-agent` is now version 6 in Foundry, and `agents/Scope-and-Requirements.md` mirrors the instructions exactly. Changes since v3: timing wishes and preferences go in `project_overview`, not in requirements (v5). Every exclusion must appear in `out_of_scope` (v5). A mandatory estimation checklist adds open questions for volumes, deadline, budget and integrations (v5). Those questions are never blocking, and only missing product scope sets `status` to `blocked` (v6).
+- **ADR-066:** only missing product scope blocks the chain. Budget, volumes, deadline and integrations never do.
+- Golden-case test on v6: `status: ready`, empty `blocking_reasons`.
+
 ## Language and file names (12 December, owner's instruction)
 
 All documentation shall be in English. The whole V4 package has been translated, and `ENDRINGSLOGG-V4.md` has been renamed to `CHANGELOG.md`. The document files now have English names:

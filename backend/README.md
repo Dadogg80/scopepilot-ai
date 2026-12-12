@@ -3,6 +3,11 @@
 - `scopepilot/pricing.py`: deterministic calculator (`docs/06`, chapters 11 and 12).
 - `scopepilot/mockdata.py`: reads mock data directly from `ScopePilot_dokumentasjon_v04/mockdata/`. The files are not copied.
 - `scripts/smoke_test.py`: one test call to the model in Foundry.
-- `tests/`: run with `.venv/bin/pytest` from the root folder.
+- `scripts/try_meeting_agent.py`: sends a fictional transcript to the Meeting Intelligence agent.
+- `scopepilot/agents/foundry_client.py`: `call_agent`, the shared way to call a Foundry agent.
+- `scopepilot/orchestrator.py`: Meeting Intelligence, then Scope & Requirements. Stops if the scope is `blocked`.
+- `scopepilot/telemetry.py`: OpenTelemetry tracing to Application Insights. Off unless `APPLICATIONINSIGHTS_CONNECTION_STRING` is set in `.env`; message content is not recorded.
+- `scripts/run_chain.py`: runs the chain on golden case 01 and saves the result in `runs/` (gitignored).
+- `tests/`: run with `.venv/bin/pytest` from the root folder. Tests that call the real agents are skipped; run them with `.venv/bin/pytest -m llm`.
 
 A discount is taken only from the IP fee, and never so much that the reuse price drops below the floor price. A larger discount is rejected.

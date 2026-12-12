@@ -3,3 +3,5 @@ azure-identity==1.27.1
 openai==3.68.0
 pytest==9.2.0
 python-dotenv==1.2.4
+azure-monitor-opentelemetry==1.8.12
+opentelemetry-api==1.45.3

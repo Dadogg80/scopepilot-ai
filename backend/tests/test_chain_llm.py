@@ -1,0 +1,73 @@
+"""Calls the real agents. Run with: .venv/bin/pytest -m llm"""
+
+import re
+
+import pytest
+
+from scopepilot import mockdata
+from scopepilot.agents.foundry_client import setting
+from scopepilot.orchestrator import run_chain
+
+MEETING_KEYS = {"requirements", "decisions", "exclusions", "open_questions", "customer_preferences"}
+SCOPE_KEYS = {
+    "status",
+    "blocking_reasons",
+    "project_overview",
+    "functional_requirements",
+    "non_functional_requirements",
+    "in_scope",
+    "out_of_scope",
+    "assumptions",
+    "dependencies",
+    "open_questions",
+}
+
+# Keyword checks against golden case 01. Exact wording varies between runs.
+TIMING = r"as soon as possible|\basap\b|start(ing)? (of )?(the |this )?project|project start|start date|deadline"
+VOLUME = r"(number|how many|volume).{0,60}(booking|customer|user)|(booking|customer|user)s?.{0,30}(volume|count)"
+END_DATE = (
+    r"end date|deadline|(delivery|completion|launch) date|go[- ]live|timeline"
+    r"|when.{0,60}(ready|complete|completed|delivered|launched)"
+)
+
+
+def golden_deviations(meeting: dict, scope: dict) -> list[str]:
+    def texts(items: list) -> str:
+        return "\n".join(item["text"] for item in items).lower()
+
+    problems = []
+    for item in scope["functional_requirements"] + scope["non_functional_requirements"]:
+        if re.search(TIMING, item["text"].lower()):
+            problems.append(f"Timing wish listed as a requirement: {item['id']} {item['text']!r}")
+
+    out_of_scope = texts(scope["out_of_scope"])
+    for label, keyword in (("mobile app", "mobile"), ("social login", "social")):
+        if keyword not in out_of_scope:
+            problems.append(f"Missing from out_of_scope: {label}")
+    traced = {source for item in scope["out_of_scope"] for source in item["source_item_ids"]}
+    for item in meeting["exclusions"]:
+        if item["id"] not in traced:
+            problems.append(f"Meeting exclusion not traced in out_of_scope: {item['id']} {item['text']!r}")
+
+    questions = texts(scope["open_questions"])
+    for label, pattern in (("number of bookings or customers", VOLUME), ("desired end date", END_DATE)):
+        if not re.search(pattern, questions):
+            problems.append(f"No open question about the {label}")
+    return problems
+
+
+@pytest.mark.llm
+def test_chain_on_golden_case():
+    if not setting("FOUNDRY_PROJECT_ENDPOINT"):
+        pytest.skip("FOUNDRY_PROJECT_ENDPOINT is not set")
+
+    result = run_chain(mockdata.golden_transcript())
+
+    assert set(result["meeting_intelligence"]) == MEETING_KEYS
+    assert set(result["scope_requirements"]) == SCOPE_KEYS
+    assert result["status"] in ("ready", "blocked")
+    if result["status"] == "blocked":
+        assert result["blocking_reasons"]
+
+    problems = golden_deviations(result["meeting_intelligence"], result["scope_requirements"])
+    assert not problems, "Deviations from golden case 01:\n" + "\n".join(problems)
