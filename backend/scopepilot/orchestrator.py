@@ -1,4 +1,4 @@
-"""The orchestrator: Meeting Intelligence, Scope & Requirements, then Solution Architect."""
+"""The orchestrator: Meeting Intelligence, Scope & Requirements, Solution Architect, then Estimation."""
 
 from __future__ import annotations
 
@@ -6,6 +6,7 @@ from uuid import uuid4
 
 from . import mockdata, telemetry
 from .agents.foundry_client import AgentError, call_agent, setting
+from .estimate_checks import check_estimate
 from .guards import apply_adr_066
 
 
@@ -40,9 +41,23 @@ def _run_steps(transcript: str) -> dict:
     if status == "blocked":
         return result  # No later agent may run on a blocked scope.
 
-    result["solution_architecture"] = call_agent(
+    library = mockdata.component_library()
+    architecture = call_agent(
         setting("SOLUTION_ARCHITECT_AGENT_NAME", "solution-architect-agent"),
-        {"scope": scope, "component_library": mockdata.component_library()},
+        {"scope": scope, "component_library": library},
     )
-    # Estimation and Resource Planning are added here.
+    estimate = call_agent(
+        setting("ESTIMATION_AGENT_NAME", "estimation-agent"),
+        {"architecture": architecture, "component_library": library},
+    )
+    with telemetry.span("estimate.check") as check:
+        estimate, corrections = check_estimate(estimate, library)
+        check.set_attribute("estimate.corrections", len(corrections))
+        check.set_attribute("estimate.new_build_hours", estimate["totals"]["new_build_hours"])
+        check.set_attribute("estimate.reuse_hours", estimate["totals"]["reuse_hours"])
+
+    result["solution_architecture"] = architecture
+    result["estimation"] = estimate
+    result["estimation_corrections"] = corrections
+    # Resource Planning and Financial are added here.
     return result

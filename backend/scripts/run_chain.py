@@ -46,6 +46,11 @@ def main() -> int:
     if architecture := result.get("solution_architecture"):
         decisions = [item["decision"] for item in architecture["requirement_mapping"]]
         print(f"Requirement mappings: {decisions.count('reuse')} reuse, {decisions.count('new_build')} new_build")
+    if estimate := result.get("estimation"):
+        totals = estimate["totals"]
+        print(f"Estimate: {totals['new_build_hours']} h new_build, {totals['reuse_hours']} h reuse (before buffer)")
+        for note in result["estimation_corrections"]:
+            print(f"  Corrected: {note}")
     print(f"Saved to {path.relative_to(ROOT)}")
     print(f"Run id: {result['run_id']} (tracing {'on' if traced else 'off'})")
     return 0

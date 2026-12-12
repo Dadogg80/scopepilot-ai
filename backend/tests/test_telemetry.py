@@ -43,7 +43,7 @@ def test_error_message_is_not_recorded(spans):
 
 def test_architect_gets_scope_and_component_library(monkeypatch):
     scope = {"status": "ready", "blocking_reasons": []}
-    replies = iter([{}, scope, {"requirement_mapping": []}])
+    replies = iter([{}, scope, {"requirement_mapping": []}, {"tasks": [{"id": "T-1", "type": "new_build", "role": "mid", "hours": 1, "low_hours": 1, "high_hours": 1}]}])
     sent = []
     monkeypatch.setattr(orchestrator, "call_agent", lambda name, content: sent.append(content) or next(replies))
 
@@ -52,6 +52,8 @@ def test_architect_gets_scope_and_component_library(monkeypatch):
     assert sent[2]["scope"] == scope
     assert "auth-basic" in [item["id"] for item in sent[2]["component_library"]]
     assert result["solution_architecture"] == {"requirement_mapping": []}
+    assert sent[3]["architecture"] == {"requirement_mapping": []}
+    assert result["estimation"]["totals"] == {"new_build_hours": 1, "reuse_hours": 0}
 
 
 def test_root_span_sums_the_tokens_of_each_call(spans, monkeypatch):

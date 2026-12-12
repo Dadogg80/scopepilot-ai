@@ -103,6 +103,30 @@ def architecture_deviations(scope: dict, architecture: dict) -> list[str]:
     return problems
 
 
+def estimate_deviations(scope: dict, architecture: dict, estimate: dict) -> list[str]:
+    tasks = estimate["tasks"]
+    problems = []
+
+    reuse = sorted(task["component_id"] for task in tasks if task["type"] == "reuse")
+    mapped = sorted({item["component_id"] for item in architecture["requirement_mapping"] if item["decision"] == "reuse"})
+    if reuse != mapped:
+        problems.append(f"Reuse tasks {reuse} do not match the reused components {mapped}")
+
+    covered = {requirement for task in tasks for requirement in task["requirement_ids"]}
+    for item in scope["functional_requirements"]:
+        if item["id"] not in covered:
+            problems.append(f"No task for {item['id']}")
+
+    for role in ("designer", "mid", "tester", "pm"):
+        if not any(task["role"] == role and task["type"] == "new_build" for task in tasks):
+            problems.append(f"No new_build task for {role}")
+    if any("mobile" in task["name"].lower() for task in tasks):
+        problems.append("The excluded mobile app is estimated")
+    money = [key for key in keys(estimate) if re.search(r"price|cost|rate|margin|discount", key.lower())]
+    problems += [f"Money field in the estimate: {key}" for key in money]
+    return problems
+
+
 @pytest.mark.llm
 def test_chain_on_golden_case():
     if not setting("FOUNDRY_PROJECT_ENDPOINT"):
@@ -117,4 +141,7 @@ def test_chain_on_golden_case():
     assert set(result["solution_architecture"]) == ARCHITECTURE_KEYS
     problems = golden_deviations(result["meeting_intelligence"], result["scope_requirements"])
     problems += architecture_deviations(result["scope_requirements"], result["solution_architecture"])
+    problems += estimate_deviations(
+        result["scope_requirements"], result["solution_architecture"], result["estimation"]
+    )
     assert not problems, "Deviations from golden case 01:\n" + "\n".join(problems)

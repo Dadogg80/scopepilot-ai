@@ -45,7 +45,7 @@ def test_real_or_unexplained_blockers_stay(scope):
 
 
 def test_chain_continues_after_an_override(monkeypatch):
-    replies = iter([{}, blocked("Missing budget information."), {"requirement_mapping": []}])
+    replies = iter([{}, blocked("Missing budget information."), {"requirement_mapping": []}, {"tasks": [{"id": "T-1", "type": "new_build", "role": "mid", "hours": 1, "low_hours": 1, "high_hours": 1}]}])
     monkeypatch.setattr(orchestrator, "call_agent", lambda name, content: next(replies))
 
     result = orchestrator.run_chain("transcript")
