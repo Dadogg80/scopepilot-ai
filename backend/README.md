@@ -18,7 +18,7 @@
 - `scopepilot/approvals.py` and `scripts/approve.py`: the owner's approval. A draft waits in `runs/approvals/` until it is approved, rejected or sent back; decisions go to `audit.jsonl`.
 - `templates/` and `scopepilot/contract.py`: the proposal and contract templates. `approve.py contract ID` writes a contract draft for an approved proposal; no LLM, never sent.
 - `scopepilot/transcription.py` and `scripts/transcribe.py <audio>`: post-meeting transcription (Norwegian and English, speakers, timestamps). `run_chain.py --audio FILE --customer NAME --project NAME` runs the chain on a recording. Record only with consent.
-- `scopepilot/api.py`: local FastAPI layer. Start it with `uvicorn scopepilot.api:app --app-dir backend --host 127.0.0.1 --port 8000`; the endpoints are listed at `/docs`. No login, so never expose it.
+- `scopepilot/api.py`: local FastAPI layer. Start it with `uvicorn scopepilot.api:app --app-dir backend --host 127.0.0.1 --port 8000`; the endpoints are listed at `/docs` when `API_DOCS=1` is set in `.env` (local development only; paste the API key in "Authorize"). No login, so never expose it.
 - `scripts/run_chain.py`: runs the chain on golden case 01 and saves the result in `runs/` (gitignored). `--start-date YYYY-MM-DD` sets the project start for resource planning (default: next Monday).
 - `tests/`: run with `.venv/bin/pytest` from the root folder. Tests that call the real agents are skipped; run them with `.venv/bin/pytest -m llm`.
 

@@ -39,6 +39,20 @@ def start(client, **data):
     return client.post("/runs", data=data or {"transcript": "meeting"})
 
 
+def test_swagger_needs_a_local_opt_in_and_never_opens_the_api(client, monkeypatch):
+    assert api.docs_enabled("1", ["localhost", "127.0.0.1"]) is True
+    assert api.docs_enabled("", ["localhost"]) is False
+    assert api.docs_enabled("1", ["localhost", "scopepilot.example.com"]) is False  # a hosted setup stays closed
+
+    anonymous = TestClient(api.app)
+    assert anonymous.get("/docs").status_code == 401
+    monkeypatch.setattr(api, "DOCS", True)
+    assert anonymous.get("/docs").status_code != 401  # the page itself is open
+    assert anonymous.get("/docs/").status_code != 401  # also with a trailing slash, which browsers add
+    assert anonymous.get("/docs/../runs").status_code == 401
+    assert anonymous.get("/runs").status_code == 401  # the calls still need the key
+
+
 def test_a_run_goes_from_start_to_approval(client):
     assert client.get("/health").json() == {"status": "ok"}
     run_id = start(client).json()["run_id"]

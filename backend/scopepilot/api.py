@@ -24,10 +24,11 @@ from datetime import date, datetime, timezone
 from pathlib import Path
 from uuid import UUID, uuid4
 
-from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, Security, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
+from fastapi.security import APIKeyHeader
 from pydantic import BaseModel
 
 from . import approvals, progress, telemetry
@@ -48,6 +49,15 @@ def _list(value: str) -> list[str]:
 ORIGINS = _list(setting("ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"))
 HOSTS = _list(setting("ALLOWED_HOSTS", "localhost,127.0.0.1,testserver"))
 API_KEY = setting("SCOPEPILOT_API_KEY")
+LOCAL_HOSTS = {"localhost", "127.0.0.1", "testserver"}
+
+
+def docs_enabled(flag: str, hosts: list[str]) -> bool:
+    """Swagger is a local development aid: it needs API_DOCS=1 and no host other than a local one."""
+    return flag == "1" and set(hosts) <= LOCAL_HOSTS
+
+
+DOCS = docs_enabled(setting("API_DOCS"), HOSTS)
 
 
 def _state_file(run_id: str) -> Path:
@@ -116,18 +126,21 @@ async def lifespan(app: FastAPI):
 
 
 # With a key set (Azure), the interactive API docs are off: they would show the API to anyone.
+# API_DOCS=1 turns them on for local development only. Calls from the page still need the key (Authorize).
 app = FastAPI(
     title="ScopePilot AI",
     lifespan=lifespan,
-    docs_url=None if API_KEY else "/docs",
+    docs_url="/docs" if DOCS or not API_KEY else None,
     redoc_url=None,
-    openapi_url=None if API_KEY else "/openapi.json",
+    openapi_url="/openapi.json" if DOCS or not API_KEY else None,
+    dependencies=[Security(APIKeyHeader(name="X-API-Key", auto_error=False))] if DOCS else [],
 )
 
 
 @app.middleware("http")
 async def require_api_key(request: Request, call_next):
-    if request.url.path == "/health" or request.method == "OPTIONS":
+    docs_page = DOCS and request.url.path.rstrip("/") in ("/docs", "/openapi.json")
+    if request.url.path == "/health" or request.method == "OPTIONS" or docs_page:
         return await call_next(request)
     if not API_KEY:
         return JSONResponse({"detail": "Server has no API key configured"}, status_code=503)

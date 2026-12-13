@@ -180,6 +180,7 @@ Agreed with the owner and incorporated in `02`–`09`, the agent files and `mock
 - `POST /runs/{id}/retry` takes an optional transcript, and `GET /runs/{id}` returns the transcript (ADR-078).
 - A requirement about a later phase is moved to out of scope in code before the architecture runs, after a run was blocked on "evaluate version 2 after the MVP" (ADR-077, proposed).
 - Fixed duplicate React keys when the same blocking reason came more than once.
+- Optional local Swagger: `API_DOCS=1` shows `/docs`, ignored on any hosted configuration; calls still need the API key (ADR-079, proposed).
 - Dashboard: a "Needs your attention" queue (proposals to review, stopped runs, rework) with links to the right page, a pipeline of runs started, proposals drafted and approved with the value per currency, and margin health (green, yellow, red). `GET /runs` also returns `open_questions`. The pipeline value no longer adds amounts in different currencies together.
 
 ## FastAPI layer (13 December)
