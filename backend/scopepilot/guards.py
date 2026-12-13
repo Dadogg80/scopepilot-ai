@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import re
+from decimal import Decimal
 
 from .estimate_checks import sum_tasks
 
@@ -51,7 +52,7 @@ NOT_UI_TASK = re.compile(r"\bapi\b|database|data model|back[- ]?end|deploy", re.
 MAX_UI_HOURS = 24  # The upper end for a small project in the agent's sizing rule.
 
 
-def _is_ui_task(task: dict) -> bool:
+def is_ui_task(task: dict) -> bool:
     name = task.get("name", "")
     return (
         task["type"] == "new_build"
@@ -67,7 +68,7 @@ def apply_single_ui_task(estimate: dict) -> tuple[dict, list[str]]:
     Returns the (possibly corrected) estimate and a note on what was overridden.
     Expects an estimate that has passed check_estimate.
     """
-    ui_tasks = [task for task in estimate["tasks"] if _is_ui_task(task)]
+    ui_tasks = [task for task in estimate["tasks"] if is_ui_task(task)]
     summed = sum(task["hours"] for task in ui_tasks)
     if not ui_tasks or (len(ui_tasks) == 1 and summed <= MAX_UI_HOURS):
         return estimate, []
@@ -93,3 +94,18 @@ def apply_single_ui_task(estimate: dict) -> tuple[dict, list[str]]:
     totals_by_role, totals = sum_tasks(tasks)
     note = f"UI tasks: {len(ui_tasks)} with {summed} h in total became one task of {hours} h"
     return {**estimate, "tasks": tasks, "totals_by_role": totals_by_role, "totals": totals}, [note]
+
+
+def apply_financial_flags(assessment: dict, pricing: dict) -> tuple[dict, list[str]]:
+    """Set the approval flags from the calculator's result, whatever the agent wrote."""
+    flags = {
+        "margin_status": pricing["status"],
+        "approval_required": pricing["status"] != "green",
+        "below_floor": Decimal(pricing["total_price"]) < Decimal(pricing["floor_price"]),
+    }
+    notes = [
+        f"Financial assessment: {name} corrected to {value}"
+        for name, value in flags.items()
+        if name in assessment and assessment[name] != value
+    ]
+    return {**assessment, **flags}, notes

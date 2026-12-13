@@ -1,7 +1,5 @@
 """The orchestrator: Meeting Intelligence, Scope & Requirements, Solution Architect, Estimation,
 then Resource Planning and Financial.
-
-The last two run only when their agent name is set in .env.
 """
 
 from __future__ import annotations
@@ -12,7 +10,8 @@ from uuid import uuid4
 from . import mockdata, telemetry
 from .agents.foundry_client import AgentError, call_agent, setting
 from .estimate_checks import check_estimate
-from .guards import apply_adr_066, apply_single_ui_task
+from .guards import apply_adr_066, apply_financial_flags, apply_single_ui_task
+from .plan_checks import check_plan
 from .pricing_tool import price_estimate
 
 
@@ -75,15 +74,24 @@ def _run_steps(transcript: str, market: str, start_date: date) -> dict:
     result["estimation_corrections"] = corrections
 
     resource_plan = None
-    if planner := setting("RESOURCE_PLANNING_AGENT_NAME"):
-        resource_plan = call_agent(
-            planner,
-            {"estimate": estimate, "team": mockdata.team_availability(), "start_date": start_date.isoformat()},
-        )
-        result["resource_plan"] = resource_plan
-    if financial := setting("FINANCIAL_AGENT_NAME"):
+    if planner := setting("RESOURCE_PLANNING_AGENT_NAME", "resource-planning-agent"):
+        resource_plan = _plan(planner, estimate, start_date, result)
+    if financial := setting("FINANCIAL_AGENT_NAME", "financial-agent"):
         result["financial"] = _price(financial, market, estimate, resource_plan)
+        result["guard_overrides"] = result["guard_overrides"] + result["financial"].pop("overrides")
     return result
+
+
+def _plan(agent_name: str, estimate: dict, start_date: date, result: dict) -> dict | None:
+    """A plan that breaks a rule is kept for inspection but never passed on."""
+    team = mockdata.team_availability()
+    plan = call_agent(agent_name, {"start_date": start_date.isoformat(), "estimate": estimate, "team": team})
+    with telemetry.span("resource_plan.check") as check:
+        problems = check_plan(plan, estimate, team, start_date)
+        check.set_attribute("resource_plan.problems", len(problems))
+    result["resource_plan"] = plan
+    result["resource_plan_problems"] = problems
+    return None if problems else plan
 
 
 def _price(agent_name: str, market: str, estimate: dict, resource_plan: dict | None) -> dict:
@@ -103,4 +111,5 @@ def _price(agent_name: str, market: str, estimate: dict, resource_plan: dict | N
     )
     if not quotes:
         raise AgentError("The financial agent answered without calling the calculator")
-    return {"market": market, "pricing": quotes[-1], "assessment": assessment}
+    assessment, overrides = apply_financial_flags(assessment, quotes[-1])
+    return {"market": market, "pricing": quotes[-1], "assessment": assessment, "overrides": overrides}

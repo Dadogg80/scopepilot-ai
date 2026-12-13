@@ -58,8 +58,15 @@ def main() -> int:
         print(f"Estimate: {totals['new_build_hours']} h new_build, {totals['reuse_hours']} h reuse (before buffer)")
         for note in result["estimation_corrections"]:
             print(f"  Corrected: {note}")
-    if "resource_plan" in result:
-        print("Resource plan: done")
+    if plan := result.get("resource_plan"):
+        timeline = plan["timeline"]
+        problems = result["resource_plan_problems"]
+        print(
+            f"Resource plan: {plan['status']}, {timeline['start_date']} to {timeline['end_date']}"
+            + (f", INVALID ({len(problems)} problems, not used)" if problems else ", checks passed")
+        )
+        for problem in problems:
+            print(f"  {problem}")
     if financial := result.get("financial"):
         pricing = financial["pricing"]
         print(

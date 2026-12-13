@@ -44,7 +44,7 @@ def test_real_or_unexplained_blockers_stay(scope):
     assert apply_adr_066(scope) == (scope, [])
 
 
-def test_chain_continues_after_an_override(monkeypatch):
+def test_chain_continues_after_an_override(monkeypatch, four_steps):
     replies = iter([{}, blocked("Missing budget information."), {"requirement_mapping": []}, {"tasks": [{"id": "T-1", "type": "new_build", "role": "mid", "hours": 1, "low_hours": 1, "high_hours": 1}]}])
     monkeypatch.setattr(orchestrator, "call_agent", lambda name, content: next(replies))
 

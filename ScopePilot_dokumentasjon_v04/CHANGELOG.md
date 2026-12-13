@@ -123,6 +123,13 @@ Agreed with the owner and incorporated in `02`–`09`, the agent files and `mock
 - Golden-case test on v7: 3 of 3 runs gave `status: ready`, empty `blocking_reasons`, and all estimation questions non-blocking. Three runs say little about rare deviations, so keep monitoring in the code runs.
 - ADR-066 now notes that the orchestrator enforces the rule with a deterministic guard (`guard_overrides`).
 
+## Resource Planning and Financial in the chain (13 December)
+
+- The chain now runs six agents: Meeting Intelligence, Scope & Requirements, Solution Architect, Estimation, Resource Planning and Financial.
+- `resource-planning-agent` (version 5) and `financial-agent` (version 3) are mirrored in `agents/Resource-Planning.md` and `agents/Financial.md`. Version 3 of the Financial Agent is version 2 plus the function tool `calculate_pricing`.
+- New checks in code: the resource plan against `team.json`, and the Financial Agent's approval flags against the calculator. See ADR-067 and ADR-068 (both proposed).
+- Golden case: EUR 4,048.50 at 42.95 % margin (green) for the lower-market rate card. The agents vary between runs, so the live test can still fail on the estimate or the plan.
+
 ## Language and file names (12 December, owner's instruction)
 
 All documentation shall be in English. The whole V4 package has been translated, and `ENDRINGSLOGG-V4.md` has been renamed to `CHANGELOG.md`. The document files now have English names:

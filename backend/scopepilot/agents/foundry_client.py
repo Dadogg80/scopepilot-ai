@@ -17,6 +17,8 @@ from ..config import setting
 from ..estimate_checks import EstimateError
 
 MAX_TOOL_ROUNDS = 5
+# The OpenAI defaults (10 minutes, two retries) let one hung call stall a run for half an hour.
+REQUEST_TIMEOUT_SECONDS = 180
 
 
 class AgentError(RuntimeError):
@@ -38,7 +40,9 @@ def call_agent(agent_name: str, input: str | dict, tools: dict[str, Callable] | 
         with (
             AzureCliCredential() as credential,
             AIProjectClient(endpoint=endpoint, credential=credential, allow_preview=True) as project,
-            project.get_openai_client(agent_name=agent_name) as client,
+            project.get_openai_client(
+                agent_name=agent_name, timeout=REQUEST_TIMEOUT_SECONDS, max_retries=1
+            ) as client,
         ):
             conversation = client.conversations.create()
             message = [{"role": "user", "content": content}]

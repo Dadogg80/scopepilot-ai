@@ -7,6 +7,7 @@ import pytest
 
 from scopepilot import orchestrator
 from scopepilot.agents import foundry_client
+from scopepilot.guards import apply_financial_flags
 from scopepilot.pricing_tool import MARKETS, price_estimate
 
 
@@ -66,7 +67,7 @@ def reply(text="", calls=()):
 
 def fake_foundry(monkeypatch, replies):
     client = FakeClient(replies)
-    project = SimpleNamespace(get_openai_client=lambda agent_name: nullcontext(client))
+    project = SimpleNamespace(get_openai_client=lambda **options: nullcontext(client))
     monkeypatch.setattr(foundry_client, "setting", lambda name, default="": "https://example.invalid")
     monkeypatch.setattr(foundry_client, "AzureCliCredential", lambda: nullcontext())
     monkeypatch.setattr(foundry_client, "AIProjectClient", lambda **kwargs: nullcontext(project))
@@ -107,6 +108,8 @@ def chain(monkeypatch, use_tool, **options):
             return GOLDEN
         if name == "financial" and use_tool:
             tools["calculate_pricing"](market="ES-IT")
+        if name == "planning":
+            return {"status": "blocked", "assignments": [], "hours_per_person": []}
         return {"status": "ready", "blocking_reasons": []}
 
     names = {"RESOURCE_PLANNING_AGENT_NAME": "planning", "FINANCIAL_AGENT_NAME": "financial"}
@@ -140,3 +143,13 @@ def test_the_planner_gets_the_start_date(monkeypatch):
 )
 def test_default_start_is_the_next_monday(today, expected):
     assert orchestrator.next_monday(today) == expected
+
+
+def test_the_flags_come_from_the_calculator():
+    pricing = price_estimate(GOLDEN, "ES-IT")
+    wrong = {"margin_status": "red", "approval_required": True, "below_floor": False}
+
+    fixed, notes = apply_financial_flags(wrong, pricing)
+
+    assert (fixed["margin_status"], fixed["approval_required"], fixed["below_floor"]) == ("green", False, False)
+    assert len(notes) == 2
