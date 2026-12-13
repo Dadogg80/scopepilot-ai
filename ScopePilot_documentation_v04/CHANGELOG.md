@@ -257,3 +257,10 @@ Unchanged: `01-PRD.md`, the agent file names, the folder name `ScopePilot_docume
 - Documented check limitations: ACA/ACR/Docker image metadata and App Insights ingestion are not inferred from FastAPI liveness; PostgreSQL remains planned; no model inference, new Azure resources, management-plane roles or Docker socket access.
 - Added API contract, security guidance and focused diagnostics test scenarios.
 - Verified the active Azure revision `ca-scopepilot-api--0000005` is provisioned and running at 100% traffic; its `/health` endpoint returned HTTP 200. Its deployed image predates the new diagnostics routes, which remain unavailable in production until an approved backend deployment.
+
+## Task 02B — deploy and verify diagnostics (13 December 2026)
+
+- Pushed Linux/AMD64 image `scopepilotacr.azurecr.io/scopepilot-api:task02b-6db1ff6` to the existing ACR (digest `sha256:b7d68b1140cda56c8691a9c76cbe934776d08ab16c7745ad3843c27aba7c2682`) and deployed ACA revision `ca-scopepilot-api--0000006`; it is Healthy with one replica and 100% traffic.
+- Preserved system-assigned Managed Identity, `RUNS_DIR=/app/runs`, and the Azure Files mount. The temporary-file probe passed; two existing runs and the awaiting-approval proposal remained accessible and unapproved.
+- Direct `/health` and Vercel-proxy diagnostics GET/deep POST returned HTTP 200. Foreign Origin and invalid API key were rejected (403/401); immediate deep retry was rate-limited (429, `Retry-After`). Anonymous Vercel access continued to redirect to SSO (302).
+- Latest diagnostic snapshot overall was `unknown`: Foundry project access, Managed Identity, Speech reachability and Azure Files were healthy; required-agent/model check was unknown due first-page truncation; ACA/ACR/Docker metadata and exporter ingestion remained unknown in the app-level checks; PostgreSQL remains planned. A separate read-only App Insights query observed 11 requests in the preceding 30 minutes.

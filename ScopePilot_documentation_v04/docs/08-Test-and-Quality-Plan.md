@@ -91,6 +91,8 @@ System health and diagnostics tests (Task 02):
 | T-048 | Azure Files verification | `healthy` requires an actual mounted share and a successful temporary read/write/delete check; local run storage is not reported as Azure Files |
 | T-049 | Unavailable management-plane checks | ACA, ACR, Docker/image metadata and App Insights ingestion remain `unknown` unless directly verified |
 
+Task02B execution (13 December 2026): backend suite 154 passed, 1 deselected; frontend suite 30 passed; frontend typecheck and production build passed. The Linux/AMD64 image built from commit `6db1ff6` passed a container `/health` smoke test and was deployed as ACA revision `ca-scopepilot-api--0000006`. Direct `/health`, Vercel-proxy diagnostics GET/POST, invalid API-key rejection (401), foreign-origin rejection (403), and deep-check rate limiting (429 with `Retry-After`) were verified. A normal unauthenticated Vercel request still redirected to SSO (302). The first-page agent-list check remained `unknown` (`agent_list_truncated`); overall diagnostics therefore remained `unknown`.
+
 ## 4. GenAIOps and observability
 
 The solution shall support tracing of agent runs, tool calls and dependencies.
