@@ -31,14 +31,13 @@ The MVP is for one user, runs locally and is not enterprise. PostgreSQL, Entra I
 
 ## Azure and Vercel status (13 December 2026)
 
-Verified: the active backend revision is healthy, `/health` returns HTTP 200, `runs/` is mounted on Azure Files, and synthetic run/approval/proposal files survived a controlled same-image revision change with matching checksums. Speech and a synthetic Meeting Intelligence call work through the current API. The full chain reached `awaiting_approval`; no approval or contract was created. Vercel Production is READY, its exact origin is configured, and the protected production proxy successfully returned the specific synthetic run while rejecting a foreign Origin. Application Insights exporter configuration and force-flush succeed; ingestion remains unverified.
+Verified: Azure Container Apps revision `ca-scopepilot-api--0000005` runs the source-matched image, is Provisioned and receives 100 % traffic with one replica; `/health` returned `{"status":"ok"}`. `runs/` is mounted on Azure Files, `RUNS_DIR=/app/runs`, and the synthetic run and proposal remained readable after deployment. Speech and a synthetic Meeting Intelligence call work through the current API. The full chain remains at `awaiting_approval`; no approval or contract was created. Vercel Production is READY, its exact origin is configured, and the protected production proxy retrieved the run and proposal after deployment. Application Insights ingestion is verified: the matching synthetic run identifier appeared in `AppDependencies` in the existing linked workspace.
 
-Not done or not verified: the image built from commit `1056ecb` has not been pushed to Azure Container Registry or deployed to Container Apps; Application Insights ingestion.
+Not done or not verified: a separate restart test was not performed. The pending proposal still requires human approval.
 
 Remaining gates and acceptance criteria:
 
-1. Complete ACR authentication through an approved path, push the source-matched image, and deploy it to Container Apps. Acceptance: the new revision is healthy, `/health` returns HTTP 200, and synthetic run/approval files remain present.
-2. Locate the configured Application Insights component/workspace within the authorized resource scope and verify that a synthetic trace was ingested.
+1. If desired, separately test persistence through a restart. Acceptance: the synthetic run and pending approval/proposal artifacts remain present afterward.
 
 The milestone table above is unchanged; it does not track these Azure steps.
 

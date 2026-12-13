@@ -47,21 +47,19 @@ az login
 
 Verified at inspection:
 
-- Backend: Azure Container App `ca-scopepilot-api` in environment `cae-scopepilot`, resource group `rg-scopepilot`, Norway East. The latest active revision (`ca-scopepilot-api--task01b-files-check`) has 100 % of traffic, is `Provisioned` and `Healthy`, and `/health` returns HTTP 200.
-- Storage: the Azure Files volume `runs` is mounted at `/app/runs`, and `RUNS_DIR=/app/runs`. A controlled same-image revision change from `ca-scopepilot-api--0000004` to `ca-scopepilot-api--task01b-files-check` preserved the synthetic run JSON, approval request JSON and proposal draft with identical SHA-256 checksums. The previous revision is stopped; maximum replicas remains 1.
+- Backend: Azure Container App `ca-scopepilot-api` in environment `cae-scopepilot`, resource group `rg-scopepilot`, Norway East. Revision `ca-scopepilot-api--0000005` runs `scopepilotacr.azurecr.io/scopepilot-api:git-1056ecb-task01b`, is `Provisioned`, and receives 100 % of traffic. A live `/health` request returned `{"status":"ok"}`.
+- Storage: the Azure Files volume `runs` is mounted at `/app/runs`, and `RUNS_DIR=/app/runs`. A controlled same-image revision change previously preserved the synthetic run JSON, approval request JSON and proposal draft with identical SHA-256 checksums. After the new-image deployment, the same run and proposal remained readable through the protected production proxy with approval still pending. Maximum replicas remains 1.
 - Speech: a synthetic WAV sent through the local frontend proxy to this API returned HTTP 200 (ADR-073).
 - Foundry: a synthetic Meeting Intelligence connectivity call through the current Azure container returned a structured object using its configured managed identity.
-- Application Insights: the exporter configured and flushed a synthetic span successfully. Backend ingestion was not independently queried.
-- The clean `1056ecb` source built locally as `scopepilot-api:git-1056ecb-task01b` (`linux/amd64`, image ID `sha256:a03f7a8233d58550a26bb38e12985e4112bc598c038b84b436a012312145a10b`); all 30 tracked files copied into the image matched commit contents by SHA-256. ACR authentication was blocked by the mandatory confirmation gate, so this image was not pushed.
-- Azure still runs image `scopepilotacr.azurecr.io/scopepilot-api:git-19748e3317ba-runs` (digest `sha256:98e2daef622be1665a41af6cff1d7127a1326d573919d04551f6ec0b987acc74`) on the same-image verification revision `ca-scopepilot-api--task01b-files-check`.
+- Application Insights: existing component `scopepilot-ai-resource-appinsights` is workspace-bound to `scopepilot-ai-resource-logs`. The 14-day query found recent AppRequests/AppDependencies and a matching synthetic run identifier in AppDependencies at 2026-12-13 20:20 UTC.
+- The deployed image was built from commit `1056ecb` as `scopepilot-api:git-1056ecb-task01b` (`linux/amd64`, local image ID `sha256:a03f7a8233d58550a26bb38e12985e4112bc598c038b84b436a012312145a10b`); all 30 tracked Docker-copied files matched commit contents by SHA-256. ACR digest: `sha256:d0ea6fd530790ade54b9bc582b08ba788cc6d183e57db2681ecadbc259e8bf58`.
+- The prior ACR image `git-19748e3317ba-runs` is no longer active. The new revision mounts Azure Files at `/app/runs`; `RUNS_DIR=/app/runs`, and the synthetic run, approval request and proposal remain available after deployment.
 - A synthetic workflow completed all eight agent steps, produced a proposal, and is awaiting human approval. One earlier synthetic attempt was safely blocked by the proposal disclosure guard; a corrected transcript retry passed. No proposal was approved and no contract was generated.
 - Vercel Production has `SCOPEPILOT_FRONTEND_ORIGINS=https://scopepilot-ai-liart.vercel.app`. Deployment `dpl_6ifKiVSVcVvrHZAATtkw4x4hbkuD` is READY and aliased to the production URL. Authenticated `vercel curl` read the synthetic run through the production proxy; a foreign Origin was rejected. Vercel SSO protection remains enabled.
 
 Not verified or not done:
 
-- Survival across the same-image controlled revision is verified. Survival across a revision using the new `1056ecb` backend image remains unverified because that image has not been pushed.
-- The new `1056ecb` backend image has not been pushed to ACR or deployed to Container Apps.
-- Application Insights ingestion (exporter configuration and flush succeeded, but backend ingestion was not queried).
+- Persistence across the new-image revision is verified through the run and proposal APIs. A separate restart test was not performed.
 
 ### Frontend and Vercel configuration (ADR-081)
 
