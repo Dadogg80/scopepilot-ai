@@ -10,7 +10,8 @@ import { Pipeline } from "@/components/pipeline";
 import { stepResult } from "@/components/results";
 import { AGENTS, Steps } from "@/components/steps";
 import { Chip, ErrorNote } from "@/components/ui";
-import { api, retryRun, type Run } from "@/lib/api";
+import { api, retryRun, type ClarificationAnswer, type Run } from "@/lib/api";
+import type { RetryDeferral, RetryReopening } from "@/lib/retry-key-store";
 import { money } from "@/lib/format";
 
 export default function RunDetail() {
@@ -50,9 +51,14 @@ export default function RunDetail() {
     return () => clearInterval(tick);
   }, [active]);
 
-  async function retry(transcript?: string) {
+  async function retry(
+    transcript?: string,
+    answers: ClarificationAnswer[] = [],
+    reopenings: RetryReopening[] = [],
+    deferrals: RetryDeferral[] = [],
+  ) {
     try {
-      const { run_id } = await retryRun(id, transcript, run?.transcript);
+      const { run_id } = await retryRun(id, transcript, run?.transcript, answers, reopenings, deferrals);
       router.push(`/runs/${run_id}`);
     } catch (problem) {
       setError((problem as Error).message);
@@ -100,7 +106,7 @@ export default function RunDetail() {
 
       {error && <ErrorNote>{error}</ErrorNote>}
       {(run.status === "failed" || run.status === "blocked") && <BlockedPanel key={run.id} run={run} onRetry={retry} />}
-      {!active && <OpenQuestions key={run.id} run={run} onRerun={retry} />}
+      {!active && <OpenQuestions key={run.id} run={run} onRerun={(answers, reopenings, deferrals) => retry(undefined, answers, reopenings, deferrals)} />}
 
       <Steps steps={run.steps} now={now} detail={(name) => stepResult(name, run.result)} />
     </div>

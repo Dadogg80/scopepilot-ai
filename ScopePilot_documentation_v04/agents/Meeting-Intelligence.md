@@ -217,3 +217,13 @@ _The schema is written out from the field description in the Foundry setup threa
 ```
 
 Called from the Python backend with `AIProjectClient.get_openai_client(agent_name="meeting-intelligence-agent")`; endpoint and agent name are read from `.env`, not hardcoded.
+
+## Task 05 revision-context addendum (local proposal; not deployed)
+
+On a revision, the backend supplies the original transcript and a structured `revision_context` containing earlier questions and answers, decisions, requirements, assumptions, and unresolved material questions. Review both the current transcript and this context before creating an open question.
+
+Do not ask again for information explicitly answered in the transcript or prior customer answers. Treat a partial answer as unresolved. If a changed answer or new statement contradicts a prior answer or decision, preserve both source statements and raise a question that explains the conflict. Do not silently rewrite an earlier answer or a confirmed requirement.
+
+Only raise questions material to scope, estimation, architecture, delivery, or risk. Do not create questions for optional preferences or information that can be handled through a transparent assumption under the existing approval rules. Do not invent answers, use absence of a question in the previous run as evidence of resolution, or suppress a genuine material risk. Backend reconciliation assigns stable lineage IDs and records provenance; per-run `OQ-*` IDs are source references, not stable clarification IDs.
+
+This addendum updates the tracked V4 specification only. The deployed Foundry instructions and response schema remain unchanged pending owner authorization.

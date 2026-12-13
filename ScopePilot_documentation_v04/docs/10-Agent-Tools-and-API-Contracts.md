@@ -152,3 +152,32 @@ This overlap is only a candidate match; it is not evidence that the transcript c
 The frontend stores retry idempotency mappings in a dedicated IndexedDB database, `scopepilot-retry-idempotency` version 1, with one `keys` object store. The mapping key is SHA-256(source run ID + effective transcript); records contain only `{fingerprint, key}` with a canonical UUID, not transcript or customer fields. This mapping is not stored in `localStorage`. A single read-write transaction performs get-or-add, so same-origin tabs share the allocated mapping. Mappings are retained for replay after a lost response or completion. IndexedDB failure prevents the retry POST and produces a visible run-page error.
 
 Frontend validation results are recorded in `08-Test-and-Quality-Plan.md`. The implementation is local/uncommitted and not deployed.
+
+### 9.3 Task 05 clarification lifecycle contract (local; not deployed)
+
+`GET /runs/{id}` returns `clarifications`, `clarification_progress`, `execution_metrics`, and executed/reused agent names to the authenticated owner. Each clarification carries its stable lineage ID, wording/category/aliases, priority/materiality/status, latest answer and append-only answer history, source evidence, originating agent/run, creation/resolution timestamps and reasons, reopening reason, introduction revision, and transition/source provenance. `GET /runs` adds clarification round/open/new/repeated/resolved counts, agent execution count where available, and stalled status. Metrics are counts; question, answer and transcript text are not telemetry attributes.
+
+`POST /runs/{id}/retry` accepts a JSON body with optional `transcript`, `answers`, and `reopenings`:
+
+```json
+{
+  "answers": [
+    { "clarification_id": "cl-<stable-id>", "answer": "Customer-supplied text", "complete": false }
+  ],
+  "reopenings": [
+    {
+      "clarification_id": "cl-<stable-id>",
+      "reason": "Documented reason",
+      "evidence": "Optional new source evidence",
+      "blocking": true
+    }
+  ],
+  "deferrals": [
+    { "clarification_id": "cl-<stable-id>", "reason": "Awaiting a customer decision" }
+  ]
+}
+```
+
+`complete` defaults to `false`; completeness is never inferred. A partial answer remains unresolved. A resolved/deferred record must be explicitly reopened before answering; reopening requires a reason, and resolved records additionally require new evidence or a changed blocking assessment. Deferral requires a reason and remains unresolved. IDs must belong to the source run's ledger. A reopening and answer may be submitted together; deferral is exclusive with an answer/reopening for the same ID. Answers, reopenings, and deferrals are stored separately from the transcript and passed as structured revision context. A retry can carry multiple lifecycle actions in one request. Existing transcript-editing retry remains supported.
+
+The retry idempotency fingerprint covers the source run, effective transcript, normalized answer text/completeness, and reopening reason/evidence/blocking assessment. The browser IndexedDB record stores only the SHA-256 fingerprint and UUID; raw customer data is not persisted there. Run JSON remains the backend source of record, and the customer-facing proposal route does not expose internal clarification history. No Foundry instruction/schema update is deployed; owner authorization is required before production synchronization.

@@ -163,3 +163,13 @@ The agents are hosted in Foundry Agent Service, not defined in code. Instruction
 MVP adjustment of chapter 11: Risk & Quality runs once after Financial in the MVP, not before and after. The full version (before finance, after finance and final check) applies later.
 
 Later: the owner has free Azure credit, but the cost driver is tokens per run. A cost cap per run shall be set, and the number of agents may have to be consolidated. To be taken up later.
+
+## 14. Task 05 clarification continuity and convergence (local; not deployed)
+
+The application backend, not per-run agent IDs, owns the clarification lifecycle. It creates stable lineage-scoped IDs, appends answer/source/event history, records explicit resolution/reopening reasons, and derives blocking/important/optional priority from the scope agent's existing `blocking` signal. Meeting Intelligence and Scope & Requirements must check the original transcript and structured history before asking again; Risk & Quality receives the same context to detect contradiction without weakening its existing gates.
+
+Convergence is measured by completed material answers/resolutions, not by a lower raw question count. Repeated questions merge only on exact normalized identity, conservative checklist paraphrases, or unambiguous lead-in matches. Ambiguous semantic candidates remain visible and are not suppressed. A material issue repeated without meaningful progress increments the stalled-round counter; two consecutive stalls surface owner escalation. This is a review signal only and never authorizes an incomplete proposal.
+
+Agent reuse is controlled by deterministic per-stage input fingerprints. Outputs are reused only when the stage's inputs match; proposals are regenerated, and any changed scope/dependency invalidates downstream outputs. The run carries executed/reused counts and existing token/step timing data where available. No content is placed in telemetry.
+
+The corresponding `agents/*.md` addenda are local proposals. They do not update Foundry portal configuration or deployed schemas; owner authorization is required before synchronization.

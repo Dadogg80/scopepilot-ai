@@ -1,5 +1,13 @@
 # Changelog V3 → V4
 
+## Task 05 — Clarification lifecycle and convergence (local; not deployed)
+
+- Added lineage-persistent clarification records, structured answer/reopening requests, provenance and lifecycle history in the existing JSON run store.
+- Added structured revision context, conservative question reconciliation, progress/stall metrics and dependency-fingerprint reuse of unaffected agent outputs.
+- Added owner-facing clarification history, priority/materiality, batched answers, answer-completeness confirmation, reasoned deferral/reopening, assumptions and stalled-round escalation.
+- Updated active V4 architecture, agent architecture/instruction specifications, data model, workflow, API contract, test plan and decision log. Foundry portal configuration, runtime models, production data and infrastructure were not changed.
+- Verification results and remaining deployment gates are recorded in `docs/08-Test-and-Quality-Plan.md` after local checks complete.
+
 12 December 2026. V3 (6 documents, English) has been merged with the V4 basis for changes (Norwegian). V4 applies where the two disagree. V1 and V2 have not been used. V3 is archived in `../archive/ScopePilot_documentation_v03/`.
 
 ## What is new

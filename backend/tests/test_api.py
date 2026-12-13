@@ -125,6 +125,144 @@ def test_successful_rerun_supersedes_proposal_and_exposes_lineage_history(client
     assert summary[second_id]["supersedes_run_id"] == first_id
 
 
+def test_clarification_answers_keep_lineage_history_and_resolve_only_after_agent_review(client, monkeypatch):
+    calls = []
+
+    def chain(transcript, run_id, **options):
+        calls.append((transcript, options))
+        result = approval_result(run_id=run_id)
+        result["meeting_intelligence"] = {
+            "requirements": [{"id": "REQ-1", "text": "Billing integration", "source_quote": "Synthetic source"}],
+            "decisions": [],
+            "open_questions": []
+            if len(calls) > 1
+            else [{"id": "OQ-1", "text": "Which external systems are required?", "source_quote": "Synthetic source"}],
+        }
+        result["scope_requirements"] = {
+            "status": "ready",
+            "assumptions": [],
+            "open_questions": []
+            if len(calls) > 1
+            else [{"id": "SOQ-1", "text": "What integrations are needed?", "blocking": True}],
+        }
+        result["execution_metrics"] = {"executed": 2, "reused": 3}
+        result["executed_agents"] = ["meeting-intelligence-agent", "scope-requirements-agent"]
+        result["reused_agents"] = ["solution-architect-agent", "estimation-agent", "risk-quality-agent"]
+        return result
+
+    monkeypatch.setattr(api, "run_chain", chain)
+    source_id = start(client, transcript="Synthetic customer meeting").json()["run_id"]
+    source = client.get(f"/runs/{source_id}").json()
+    [original] = source["clarifications"]
+    assert original["status"] == "open"
+    assert original["priority"] == "blocking"
+    assert len(original["sources"]) == 2
+    assert source["transcript"] == "Synthetic customer meeting"
+
+    retried = client.post(
+        f"/runs/{source_id}/retry",
+        json={"answers": [{"clarification_id": original["id"], "answer": "Billing system X", "complete": True}]},
+    )
+    assert retried.status_code == 202
+    child_id = retried.json()["run_id"]
+    child = client.get(f"/runs/{child_id}").json()
+    [resolved] = child["clarifications"]
+    assert resolved["id"] == original["id"]
+    assert resolved["status"] == "resolved"
+    assert resolved["customer_answer"] == "Billing system X"
+    assert resolved["answer_history"][0]["answer"] == "Billing system X"
+    assert resolved["resolution_reason"]
+    assert child["clarification_progress"]["meaningful_progress"] is True
+    assert child["clarification_progress"]["resolved_questions"] == 1
+    assert child["execution_metrics"] == {"executed": 2, "reused": 3}
+    assert child["executed_agents"] == ["meeting-intelligence-agent", "scope-requirements-agent"]
+    assert calls[1][1]["revision_context"]["original_transcript"] == "Synthetic customer meeting"
+    assert calls[1][1]["revision_context"]["previous_customer_questions_and_answers"][0]["customer_answer"] == "Billing system X"
+    assert calls[1][1]["revision_context"]["submitted_customer_answers"][0]["answer"] == "Billing system X"
+    assert child["transcript"] == "Synthetic customer meeting"
+
+
+def test_reopening_resolved_clarification_requires_evidence_and_keeps_reason(client):
+    source_id = start(client, transcript="Synthetic source").json()["run_id"]
+    source_state = api._load(source_id)
+    records, _ = api.clarifications.reconcile_revision(
+        source_id,
+        source_id,
+        0,
+        [],
+        [],
+        [{"origin": "scope", "id": "OQ-1", "text": "Which external systems are required?", "blocking": True}],
+        at=api.datetime.fromisoformat(source_state["created_at"]),
+    )
+    issue_id = records[0]["id"]
+    records = api.clarifications.transition(
+        records,
+        issue_id,
+        "resolved",
+        reason="Customer confirmed no integrations.",
+        at=api.datetime.fromisoformat(source_state["created_at"]),
+    )
+    source_state["clarifications"] = records
+    api._save(source_state)
+
+    rejected = client.post(
+        f"/runs/{source_id}/retry",
+        json={"reopenings": [{"clarification_id": issue_id, "reason": "Recheck"}]},
+    )
+    assert rejected.status_code == 409
+
+    accepted = client.post(
+        f"/runs/{source_id}/retry",
+        json={
+            "reopenings": [{
+                "clarification_id": issue_id,
+                "reason": "Customer mentioned a new billing system.",
+                "evidence": "Synthetic meeting note",
+            }],
+            "answers": [{
+                "clarification_id": issue_id,
+                "answer": "The new billing system is system X.",
+                "complete": False,
+            }],
+        },
+    )
+    assert accepted.status_code == 202
+    child = client.get(f"/runs/{accepted.json()['run_id']}").json()
+    [reopened] = child["clarifications"]
+    assert reopened["status"] == "reopened"
+    assert reopened["reopening_justification"] == "Customer mentioned a new billing system."
+    assert reopened["customer_answer"] == "The new billing system is system X."
+    assert reopened["events"][-1]["run_id"] == child["id"]
+
+
+def test_deferral_is_a_reasoned_unresolved_lifecycle_action(client):
+    source_id = start(client, transcript="Synthetic source").json()["run_id"]
+    source_state = api._load(source_id)
+    records, _ = api.clarifications.reconcile_revision(
+        source_id,
+        source_id,
+        0,
+        [],
+        [],
+        [{"origin": "scope", "id": "OQ-1", "text": "What is the approved budget?", "blocking": False}],
+        at=api.datetime.fromisoformat(source_state["created_at"]),
+    )
+    issue_id = records[0]["id"]
+    source_state["clarifications"] = records
+    api._save(source_state)
+
+    response = client.post(
+        f"/runs/{source_id}/retry",
+        json={"deferrals": [{"clarification_id": issue_id, "reason": "Awaiting a customer decision."}]},
+    )
+    assert response.status_code == 202
+    child = client.get(f"/runs/{response.json()['run_id']}").json()
+    [deferred] = child["clarifications"]
+    assert deferred["status"] == "deferred"
+    assert deferred["events"][-1]["agent"] == "Owner"
+    assert deferred["events"][-1]["reason"] == "Awaiting a customer decision."
+
+
 def test_failed_rerun_does_not_supersede_existing_proposal(client, monkeypatch):
     first_id = start(client).json()["run_id"]
 
@@ -401,6 +539,17 @@ def test_lifespan_restores_durable_completed_proposal_after_interruption(client,
         previous["lineage_id"] = lineage_id
         previous["lineage_sequence"] = 1
         approvals.create_request(api.RUNS / "approvals", previous)
+        api._save({
+            "id": parent_run_id,
+            "lineage_id": lineage_id,
+            "lineage_sequence": 1,
+            "parent_run_id": None,
+            "created_at": "2026-12-12T00:00:00+00:00",
+            "status": "awaiting_approval",
+            "input": {"transcript": "previous meeting"},
+            "result": previous,
+            "steps": [],
+        })
 
     run_id = "99999999-9999-4999-8999-999999999999"
     options = {

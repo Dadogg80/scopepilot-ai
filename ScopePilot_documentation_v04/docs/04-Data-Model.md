@@ -163,4 +163,22 @@ This is device/browser-local recovery, not a server backup or a retention servic
 
 Run creation and retry accept an optional canonical lowercase UUID idempotency key. A repeat with the same normalized payload returns the original HTTP 202 metadata, including after completion; changed payload (or, for retry, changed source run) returns HTTP 409. Retry payload identity includes the source run and inherited options. The key hash and payload fingerprint are stored in the run JSON; there is no separate key TTL beyond run storage. Omitting the key retains the prior behavior.
 
-The frontend's retry-key mapping is stored separately in IndexedDB database `scopepilot-retry-idempotency` (version 1), in the `keys` object store. The record key is SHA-256 of source run ID plus effective transcript; each record contains only `{fingerprint, key}` where `key` is a canonical UUID. It contains no transcript/customer fields and is not stored in `localStorage`. A single read-write transaction gets or adds the mapping, serializing allocation across same-origin tabs. Mappings are retained for replay after a lost response or completed retry. If IndexedDB is unavailable, the retry POST is blocked and a user-visible error is shown.
+The frontend's retry-key mapping is stored separately in IndexedDB database `scopepilot-retry-idempotency` (version 1), in the `keys` object store. The record key is SHA-256 of source run ID, effective transcript, normalized answer text/completeness, and requested reopening/deferral details; each record contains only `{fingerprint, key}` where `key` is a canonical UUID. It contains no transcript, answer, evidence, reason, or customer fields and is not stored in `localStorage`. A single read-write transaction gets or adds the mapping, serializing allocation across same-origin tabs. Mappings are retained for replay after a lost response or completed retry. If IndexedDB is unavailable, the retry POST is blocked and a user-visible error is shown.
+
+### 8.2 Task 05 clarification snapshots (local; not deployed)
+
+Clarifications are persisted inside each run JSON snapshot and copied forward within the explicit lineage. This is the MVP persistence mechanism; no relational database or migration is introduced. Each record contains:
+
+| Field | Purpose |
+| --- | --- |
+| `id`, `lineage_id` | Stable SHA-256-based lineage identity; per-run agent IDs are not lifecycle IDs |
+| `question`, `aliases`, `category` | Original wording and normalized equivalent phrasings for conservative matching |
+| `priority`, `materiality`, `blocking` | `blocking|important|optional`, `material|non_critical|unknown`, and the source blocking signal |
+| `status` | `open`, `answered`, `resolved`, `deferred`, or `reopened` |
+| `customer_answer`, `answers`, `answer_history` | Latest answer plus append-only text, completeness, changed flag, run, revision, and timestamp history |
+| `evidence`, `sources` | Source quotes/item references and agent/run/revision provenance |
+| `created_at`, `originating_agent`, `originating_run_id`, `introduced_in_revision` | First introduction provenance |
+| `resolved_at`, `resolution_reason`, `reopening_justification`, `new_reason` | Explicit lifecycle rationale |
+| `events` | Append-only timestamped transitions with agent/run/revision and transition details |
+
+Omission from an agent response never changes status. Explicit complete answers are resolved only if neither clarification agent re-raises the issue; partial or changed answers retain their history and remain reviewable. Reopening a resolved issue requires new evidence or a changed blocking assessment; reopening a deferred issue still requires a reason. Open-question telemetry contains counts only. The authenticated owner run-detail response carries the ledger for the clarification overview; customer proposal DTOs do not.

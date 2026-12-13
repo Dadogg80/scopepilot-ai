@@ -32,9 +32,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
-from . import approvals, diagnostics, progress, telemetry
+from . import approvals, clarifications, diagnostics, progress, telemetry
 from .agents.foundry_client import describe_error
 from .config import setting
 from .contract import create_contract
@@ -157,6 +157,9 @@ def _submission_fingerprint(
     *,
     operation: str,
     source_run_id: str | None = None,
+    clarification_answers: list[dict] | None = None,
+    clarification_reopenings: list[dict] | None = None,
+    clarification_deferrals: list[dict] | None = None,
 ) -> str:
     basis = {
         "operation": operation,
@@ -168,6 +171,32 @@ def _submission_fingerprint(
         "market": options["market"],
         "start_date": options["start_date"] and options["start_date"].isoformat(),
     }
+    if clarification_answers or clarification_reopenings or clarification_deferrals:
+        basis["clarification_answers"] = sorted(
+            (
+                {
+                    "clarification_id": item["clarification_id"],
+                    "answer": item["answer"].strip(),
+                    "complete": item.get("complete", False),
+                }
+                for item in clarification_answers or []
+            ),
+            key=lambda item: item["clarification_id"],
+        )
+        basis["clarification_reopenings"] = sorted(
+            (
+                {"clarification_id": item["clarification_id"], "reason": item["reason"].strip()}
+                for item in clarification_reopenings or []
+            ),
+            key=lambda item: item["clarification_id"],
+        )
+        basis["clarification_deferrals"] = sorted(
+            (
+                {"clarification_id": item["clarification_id"], "reason": item["reason"].strip()}
+                for item in clarification_deferrals or []
+            ),
+            key=lambda item: item["clarification_id"],
+        )
     encoded = json.dumps(basis, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
     return hashlib.sha256(encoded).hexdigest()
 
@@ -257,7 +286,180 @@ def _load(run_id: str) -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
+def _lineage_states(lineage_id: str) -> list[dict]:
+    states = []
+    for path in (RUNS / "api").glob("*.json"):
+        state = json.loads(path.read_text(encoding="utf-8"))
+        if (state.get("lineage_id") or state["id"]) == lineage_id:
+            states.append(state)
+    return sorted(states, key=lambda item: (item.get("lineage_sequence", 0), item["created_at"]))
+
+
+def _revision_context(
+    lineage_id: str,
+    parent_run_id: str | None,
+    clarifications: list[dict],
+    submitted_answers: list[dict],
+) -> dict:
+    if not parent_run_id:
+        return {}
+    history = _lineage_states(lineage_id)
+    completed = [item for item in history if isinstance(item.get("result"), dict)]
+    if not completed:
+        original = history[0] if history else {}
+        return {
+            "schema_version": 1,
+            "original_meeting_information": {},
+            "original_transcript": (original.get("input") or {}).get("transcript", ""),
+            "previous_customer_questions_and_answers": clarifications,
+            "submitted_customer_answers": submitted_answers,
+            "confirmed_requirements": [],
+            "previous_scope_interpretation": {},
+            "previous_decisions": [],
+            "accepted_assumptions": [],
+            "previous_assumptions": [],
+            "unresolved_material_questions": [
+                item for item in clarifications
+                if item.get("materiality") == "material" and item.get("status") in ("open", "reopened", "deferred")
+            ],
+            "relevant_scope_changes": submitted_answers,
+            "previous_proposal_approved": False,
+        }
+
+    original = history[0] if history else {}
+    original_meeting = (completed[0]["result"].get("meeting_intelligence") or {})
+    latest = completed[-1]
+    latest_result = latest["result"]
+    previous_scope = latest_result.get("scope_requirements") or {}
+    decisions = []
+    seen_decisions = set()
+    for item in completed:
+        meeting = item["result"].get("meeting_intelligence") or {}
+        for decision in meeting.get("decisions", []):
+            key = (decision.get("id"), decision.get("text"))
+            if key not in seen_decisions:
+                decisions.append(decision)
+                seen_decisions.add(key)
+
+    approved = False
+    try:
+        approved = approvals.find_request(RUNS / "approvals", latest["id"])["status"] == "approved"
+    except approvals.ApprovalError:
+        pass
+    prior_requirements = previous_scope.get("functional_requirements", []) + previous_scope.get(
+        "non_functional_requirements", []
+    )
+    return {
+        "schema_version": 1,
+        "original_meeting_information": original_meeting,
+        "original_transcript": (original.get("input") or {}).get("transcript", ""),
+        "previous_customer_questions_and_answers": clarifications,
+        "submitted_customer_answers": submitted_answers,
+        "confirmed_requirements": prior_requirements if approved else [],
+        "previous_scope_interpretation": previous_scope,
+        "previous_decisions": decisions,
+        "accepted_assumptions": previous_scope.get("assumptions", []) if approved else [],
+        "previous_assumptions": previous_scope.get("assumptions", []),
+        "unresolved_material_questions": [
+            item
+            for item in clarifications
+            if item.get("materiality") == "material" and item.get("status") in ("open", "reopened", "deferred")
+        ],
+        "relevant_scope_changes": submitted_answers,
+        "previous_proposal_approved": approved,
+    }
+
+
+def _clarification_questions(result: dict) -> list[dict]:
+    questions = []
+    for origin, key in (
+        ("meeting", "meeting_intelligence"),
+        ("scope", "scope_requirements"),
+    ):
+        output = result.get(key) or {}
+        for item in output.get("open_questions", []):
+            questions.append({"origin": origin, **item})
+    return questions
+
+
+def _clarifications_for_state(state: dict) -> list[dict]:
+    records = state.get("clarifications")
+    if records is not None:
+        return records
+    result = state.get("result")
+    if not isinstance(result, dict):
+        return []
+    return clarifications.reconcile_revision(
+        state.get("lineage_id") or state["id"],
+        state["id"],
+        max(0, state.get("lineage_sequence", 1) - 1),
+        [],
+        [],
+        _clarification_questions(result),
+        at=datetime.fromisoformat(state["created_at"]),
+    )[0]
+
+
 def _execute(state: dict, transcript: str, audio: Path | None, options: dict, lineage_lock_fd: int) -> None:
+    try:
+        options = dict(options)
+        submitted_answers = options.pop("clarification_answers", [])
+        reopenings = options.pop("clarification_reopenings", [])
+        deferrals = options.pop("clarification_deferrals", [])
+        parent_run_id = state.get("parent_run_id")
+        parent_state = _load(parent_run_id) if parent_run_id else None
+        prior_records = _clarifications_for_state(parent_state) if parent_state else []
+        revision = max(0, state.get("lineage_sequence", 1) - 1)
+        revision_at = datetime.now(timezone.utc)
+        context_records = prior_records
+        if parent_state:
+            for deferral in deferrals:
+                context_records = clarifications.transition(
+                    context_records,
+                    deferral["clarification_id"],
+                    "deferred",
+                    reason=deferral["reason"].strip(),
+                    at=revision_at,
+                    run_id=state["id"],
+                    revision=revision,
+                    actor="Owner",
+                )
+            for reopening in reopenings:
+                context_records = clarifications.transition(
+                    context_records,
+                    reopening["clarification_id"],
+                    "reopened",
+                    reason=reopening["reason"].strip(),
+                    evidence=reopening.get("evidence"),
+                    blocking=reopening.get("blocking"),
+                    at=revision_at,
+                    run_id=state["id"],
+                    revision=revision,
+                    actor="Owner",
+                )
+            for answer in submitted_answers:
+                context_records = clarifications.add_answer(
+                    context_records,
+                    answer["clarification_id"],
+                    answer["answer"],
+                    complete=answer.get("complete", False),
+                    at=revision_at,
+                    run_id=state["id"],
+                    revision=revision,
+                )
+        state["clarifications"] = context_records
+        state["clarification_progress"] = (parent_state or {}).get("clarification_progress")
+        _save(state)
+    except Exception as error:
+        state.update(status="failed", error=describe_error(error))
+        try:
+            if audio:
+                shutil.rmtree(audio.parent, ignore_errors=True)
+            _save(state)
+        finally:
+            _release_file_lock(lineage_lock_fd)
+        return
+
     def follow(record: dict) -> None:
         state["steps"] = [s for s in state["steps"] if s["name"] != record["name"]] + [record]
         _save(state)
@@ -271,15 +473,78 @@ def _execute(state: dict, transcript: str, audio: Path | None, options: dict, li
                     transcript = as_text(transcribe(audio))
                 state["input"]["transcript"] = transcript  # so that a retry can reuse it
             customer, project = options["customer_name"], options["project_name"]
+            revision_context = _revision_context(
+                state["lineage_id"],
+                parent_run_id,
+                context_records,
+                submitted_answers,
+            )
+            previous_result = (parent_state or {}).get("result") or {}
             result = run_chain(
                 transcript,
                 run_id=state["id"],
                 proposal_version=approvals.next_version(RUNS / "approvals", state["lineage_id"]),
+                revision_context=revision_context,
+                previous_result=previous_result,
+                previous_fingerprints=previous_result.get("agent_input_fingerprints", {}),
                 **options,
             )
+        with telemetry.span("clarification.reconcile", {"run.id": state["id"]}) as current:
+            questions = _clarification_questions(result)
+            records, report = clarifications.reconcile_revision(
+                state["lineage_id"],
+                state["id"],
+                revision,
+                context_records,
+                [],
+                questions,
+                at=revision_at,
+            )
+            submitted_complete = {
+                item["clarification_id"] for item in submitted_answers if item.get("complete") is True
+            }
+            for record_id in submitted_complete:
+                record = next((item for item in records if item["id"] == record_id), None)
+                emitted = any(source.get("run_id") == state["id"] for source in (record or {}).get("sources", []))
+                if record and record["status"] == "answered" and not emitted:
+                    records = clarifications.transition(
+                        records,
+                        record_id,
+                        "resolved",
+                        reason="A complete customer answer was received and neither clarification agent re-raised it in this revision.",
+                        at=revision_at,
+                        run_id=state["id"],
+                        revision=revision,
+                        actor="System",
+                    )
+                    report["counts"]["resolved"] += 1
+            progress_report = clarifications.progress(prior_records, records)
+            previous_stalls = (parent_state or {}).get("clarification_progress") or {}
+            stalled_rounds = previous_stalls.get("stalled_rounds", 0) + 1 if progress_report["stalled"] else 0
+            clarification_progress = {
+                "round": revision,
+                "new_questions": report["counts"]["new"],
+                "repeated_questions": report["counts"]["repeated"],
+                "resolved_questions": report["counts"]["resolved"],
+                "unresolved_material": progress_report["unresolved_material"],
+                "meaningful_progress": progress_report["meaningful_progress"],
+                "stalled": progress_report["stalled"],
+                "stalled_rounds": stalled_rounds,
+                "escalate_to_owner": stalled_rounds >= 2,
+            }
+            current.set_attribute("clarification.round", revision)
+            current.set_attribute("clarification.new", clarification_progress["new_questions"])
+            current.set_attribute("clarification.repeated", clarification_progress["repeated_questions"])
+            current.set_attribute("clarification.resolved", clarification_progress["resolved_questions"])
+            current.set_attribute("clarification.stalled", clarification_progress["stalled"])
         if issues := _proposal_transcript_issues(result, state["input"].get("transcript", transcript)):
             result["blocking_issues"] = issues
         state["result"] = result
+        state["clarifications"] = records
+        state["clarification_progress"] = clarification_progress
+        state["execution_metrics"] = result.get("execution_metrics", {"executed": 0, "reused": 0})
+        state["executed_agents"] = result.get("executed_agents", [])
+        state["reused_agents"] = result.get("reused_agents", [])
         _save(state)
         if result.get("proposal", {}).get("status") == "draft":
             request = approvals.create_request(
@@ -556,8 +821,29 @@ def _queue_new(
     return _submission_response(state)
 
 
+class ClarificationAnswer(BaseModel):
+    clarification_id: str
+    answer: str = Field(min_length=1, max_length=10000)
+    complete: bool = False
+
+
+class ClarificationReopening(BaseModel):
+    clarification_id: str
+    reason: str = Field(min_length=1, max_length=2000)
+    evidence: str | None = Field(default=None, max_length=10000)
+    blocking: bool | None = None
+
+
+class ClarificationDeferral(BaseModel):
+    clarification_id: str
+    reason: str = Field(min_length=1, max_length=2000)
+
+
 class Retry(BaseModel):
-    transcript: str | None = None  # a corrected transcript, or one with the customer's answers added
+    transcript: str | None = None  # a corrected transcript, if needed
+    answers: list[ClarificationAnswer] = Field(default_factory=list)
+    reopenings: list[ClarificationReopening] = Field(default_factory=list)
+    deferrals: list[ClarificationDeferral] = Field(default_factory=list)
 
 
 @app.post("/runs/{run_id}/retry", status_code=202)
@@ -572,14 +858,64 @@ def retry(
     state = _load(run_id)
     given = dict(state.get("input") or {})
     transcript = given.pop("transcript", "")
+    submitted_answers = [item.model_dump() for item in body.answers] if body else []
+    reopenings = [item.model_dump() for item in body.reopenings] if body else []
+    deferrals = [item.model_dump() for item in body.deferrals] if body else []
+    answer_ids = [item["clarification_id"] for item in submitted_answers]
+    reopening_ids = [item["clarification_id"] for item in reopenings]
+    deferral_ids = [item["clarification_id"] for item in deferrals]
+    if len(set(answer_ids)) != len(answer_ids) or len(set(reopening_ids)) != len(reopening_ids) or len(set(deferral_ids)) != len(deferral_ids):
+        raise HTTPException(422, "Each clarification can only be answered, reopened, or deferred once per revision")
+    if any(not item["answer"].strip() for item in submitted_answers):
+        raise HTTPException(422, "Clarification answers cannot be blank")
+    if any(not item["reason"].strip() for item in reopenings + deferrals):
+        raise HTTPException(422, "A lifecycle change justification is required")
+    if any(item.get("evidence") is not None and not item["evidence"].strip() for item in reopenings):
+        raise HTTPException(422, "Reopening evidence cannot be blank")
+    if set(deferral_ids) & (set(answer_ids) | set(reopening_ids)):
+        raise HTTPException(422, "A clarification cannot be answered/reopened and deferred in the same revision")
+    current_records = _clarifications_for_state(state)
+    records_by_id = {item["id"]: item for item in current_records}
+    for record_id in reopening_ids:
+        record = records_by_id.get(record_id)
+        if not record or record["status"] not in ("resolved", "deferred"):
+            raise HTTPException(409, "Only a resolved or deferred clarification can be reopened")
+        reopening = next(item for item in reopenings if item["clarification_id"] == record_id)
+        if record["status"] == "resolved" and not (
+            (reopening.get("evidence") or "").strip()
+            or (
+                reopening.get("blocking") is not None
+                and reopening["blocking"] != record.get("blocking")
+            )
+        ):
+            raise HTTPException(409, "Reopening a resolved clarification requires new evidence or a changed blocking assessment")
+    for record_id in answer_ids:
+        record = records_by_id.get(record_id)
+        if not record or (
+            record["status"] in ("resolved", "deferred") and record_id not in reopening_ids
+        ):
+            raise HTTPException(409, "Reopen a resolved or deferred clarification before answering it")
+    for record_id in deferral_ids:
+        record = records_by_id.get(record_id)
+        if not record or record["status"] not in ("open", "answered", "reopened"):
+            raise HTTPException(409, "Only an open, answered, or reopened clarification can be deferred")
     if body and body.transcript is not None:
-        # A corrected or clarified transcript starts a new run from any finished one.
         transcript = body.transcript.strip()
+        allowed = state["status"] not in ("queued", "running")
+    elif submitted_answers or reopenings or deferrals:
         allowed = state["status"] not in ("queued", "running")
     else:
         allowed = state["status"] in ("failed", "blocked")
     if not allowed or not transcript:
-        raise HTTPException(409, "Only a failed or blocked run can be run again as it is. A finished run needs a new transcript")
+        raise HTTPException(409, "A finished run needs a transcript change, customer answer, or documented reopening.")
+    given.pop("clarification_answers", None)
+    given.pop("clarification_reopenings", None)
+    if submitted_answers:
+        given["clarification_answers"] = submitted_answers
+    if reopenings:
+        given["clarification_reopenings"] = reopenings
+    if deferrals:
+        given["clarification_deferrals"] = deferrals
     given["start_date"] = given["start_date"] and date.fromisoformat(given["start_date"])
     given["lineage_id"] = state.get("lineage_id") or state["id"]
     given["parent_run_id"] = state["id"]
@@ -590,6 +926,9 @@ def retry(
             given,
             operation="retry",
             source_run_id=state["id"],
+            clarification_answers=submitted_answers,
+            clarification_reopenings=reopenings,
+            clarification_deferrals=deferrals,
         )
         if key_hash
         else None
@@ -617,6 +956,8 @@ def list_runs() -> list[dict]:
         request = requests.get(state["id"])
         pricing = (result.get("financial") or {}).get("pricing") or {}
         document = (result.get("proposal") or {}).get("dto") or {}
+        clarifications_for_run = _clarifications_for_state(state)
+        clarification_progress = state.get("clarification_progress") or {}
         runs.append(
             {
                 "id": state["id"],
@@ -635,7 +976,18 @@ def list_runs() -> list[dict]:
                 "currency": pricing.get("currency"),
                 "margin_percent": pricing.get("margin_percent"),
                 "margin_status": pricing.get("status"),
-                "open_questions": len((result.get("scope_requirements") or {}).get("open_questions", [])),
+                "open_questions": sum(
+                    item["status"] in ("open", "reopened") for item in clarifications_for_run
+                ),
+                "clarification_rounds": max(0, state.get("lineage_sequence", 1) - 1),
+                "open_clarifications": sum(
+                    item["status"] in ("open", "reopened") for item in clarifications_for_run
+                ),
+                "new_clarifications": clarification_progress.get("new_questions"),
+                "repeated_clarifications": clarification_progress.get("repeated_questions"),
+                "resolved_clarifications": clarification_progress.get("resolved_questions"),
+                "agent_executions": (state.get("execution_metrics") or {}).get("executed"),
+                "stalled_clarification": clarification_progress.get("stalled"),
             }
         )
     return sorted(runs, key=lambda run: run["created_at"], reverse=True)
@@ -678,6 +1030,7 @@ def get_run(run_id: str) -> dict:
     for key in ("customer_name", "project_name"):
         state[key] = given.get(key) or document.get(key, "")
     state["transcript"] = given.get("transcript", "")
+    state["clarifications"] = _clarifications_for_state(state)
     try:
         request = approvals.find_request(RUNS / "approvals", state["id"])
         state["approval_status"] = request["status"]

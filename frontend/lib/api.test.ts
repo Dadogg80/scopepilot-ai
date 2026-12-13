@@ -258,3 +258,39 @@ test("the persisted idempotency key is scoped to the source run", async () => {
   expect(secondKey).toMatch(keyPattern);
   expect(secondKey).not.toBe(firstKey);
 });
+
+test("clarification answers are sent separately and only their hash is persisted for retry idempotency", async () => {
+  const db = indexedDbHarness();
+  const request = vi.fn<typeof fetch>().mockResolvedValue(Response.json({
+    run_id: "child",
+    lineage_id: "lineage",
+    parent_run_id: id,
+    supersedes_run_id: null,
+  }, { status: 202 }));
+  vi.stubGlobal("fetch", request);
+
+  const answer = { clarification_id: "CL-123", answer: "No external integrations" };
+  await retryRun(id, undefined, sourceTranscript, [answer]);
+  await retryRun(id, undefined, sourceTranscript, [{ ...answer, answer: "Changed answer" }]);
+
+  const firstInit = request.mock.calls[0][1];
+  const firstPayload = JSON.parse(String(firstInit?.body));
+  expect(firstPayload).toEqual({ answers: [{ ...answer, complete: false }] });
+  const firstKey = new Headers(firstInit?.headers).get("idempotency-key");
+  const secondKey = new Headers(request.mock.calls[1][1]?.headers).get("idempotency-key");
+  expect(secondKey).not.toBe(firstKey);
+
+  const reopening = {
+    clarification_id: "CL-RESOLVED",
+    reason: "Customer changed the integration decision.",
+    evidence: "Synthetic customer email",
+  };
+  await retryRun(id, undefined, sourceTranscript, [], [reopening]);
+  expect(JSON.parse(String(request.mock.calls[2][1]?.body))).toEqual({ reopenings: [reopening] });
+  expect(db.records.size).toBe(3);
+  const persisted = JSON.stringify([...db.records.values()]);
+  expect(persisted).not.toContain(answer.clarification_id);
+  expect(persisted).not.toContain(answer.answer);
+  expect(persisted).not.toContain(reopening.reason);
+  expect(persisted).not.toContain(reopening.evidence);
+});

@@ -82,6 +82,14 @@ RISKS: list at most 6 project risks that are visible in the input (technical ris
 STATUS: status is fail if there is at least one blocking finding, pass_with_warnings if there are no blocking findings but at least one high, medium or low finding, and pass otherwise. blocking is true exactly when status is fail. summary is two to four sentences in plain English about the overall result, without repeating amounts.
 ```
 
+## Task 05 revision-context addendum (local proposal; not deployed)
+
+On revisions, the backend may include `revision_context` with prior customer answers, confirmed requirements, decisions, accepted assumptions, unresolved material clarifications, and relevant scope changes. Compare these with the current scope, architecture, estimate, resource plan, and financial result. Flag contradictions or changed requirements with their source evidence; never silently replace a confirmed answer or requirement.
+
+An omitted question is not proof of resolution. A complete answer may be considered resolved only when the clarification lifecycle records that answer and neither clarification agent re-raises it; partial answers remain open. Preserve genuine material risks and existing blocking findings. Do not waive proposal approval, financial thresholds, risk guards, or code-enforced validation.
+
+This addendum updates the tracked V4 specification only. The deployed Foundry instructions and response schema remain unchanged pending owner authorization.
+
 **JSON schema** (`risk_quality_report`, strict):
 
 ```json

@@ -5,11 +5,34 @@ const LOWERCASE_UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const STORAGE_ERROR = "Persistent browser storage is unavailable; the retry was not sent.";
 
 type RetryKeyRecord = { fingerprint: string; key: string };
+export type RetryAnswer = { clarification_id: string; answer: string; complete?: boolean };
+export type RetryReopening = {
+  clarification_id: string;
+  reason: string;
+  evidence?: string;
+  blocking?: boolean | null;
+};
+export type RetryDeferral = { clarification_id: string; reason: string };
 
-function fingerprint(runId: string, effectiveTranscript: string): Promise<string> {
+function fingerprint(
+  runId: string,
+  effectiveTranscript: string,
+  answers: RetryAnswer[],
+  reopenings: RetryReopening[],
+  deferrals: RetryDeferral[],
+): Promise<string> {
   const cryptoApi = globalThis.crypto;
   if (!cryptoApi?.subtle) return Promise.reject(new Error("Secure fingerprinting is unavailable."));
-  const input = JSON.stringify(["retry", runId, effectiveTranscript]);
+  const input = answers.length || reopenings.length || deferrals.length
+    ? JSON.stringify([
+      "retry",
+      runId,
+      effectiveTranscript,
+      [...answers].sort((left, right) => left.clarification_id.localeCompare(right.clarification_id)),
+      [...reopenings].sort((left, right) => left.clarification_id.localeCompare(right.clarification_id)),
+      [...deferrals].sort((left, right) => left.clarification_id.localeCompare(right.clarification_id)),
+    ])
+    : JSON.stringify(["retry", runId, effectiveTranscript]);
   return cryptoApi.subtle.digest("SHA-256", new TextEncoder().encode(input)).then((digest) =>
     [...new Uint8Array(digest)].map((byte) => byte.toString(16).padStart(2, "0")).join(""),
   );
@@ -68,8 +91,14 @@ function openDatabase(): Promise<IDBDatabase> {
  * Atomically allocate or retrieve a retry UUID. The isolated store contains only a
  * SHA-256 lookup fingerprint and UUID; raw transcript/customer data is never persisted.
  */
-export async function retryIdempotencyKey(runId: string, effectiveTranscript: string): Promise<string> {
-  const value = await fingerprint(runId, effectiveTranscript);
+export async function retryIdempotencyKey(
+  runId: string,
+  effectiveTranscript: string,
+  answers: RetryAnswer[] = [],
+  reopenings: RetryReopening[] = [],
+  deferrals: RetryDeferral[] = [],
+): Promise<string> {
+  const value = await fingerprint(runId, effectiveTranscript, answers, reopenings, deferrals);
   let db: IDBDatabase;
   try {
     db = await openDatabase();

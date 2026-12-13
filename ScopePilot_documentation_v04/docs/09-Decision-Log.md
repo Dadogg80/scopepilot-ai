@@ -126,5 +126,22 @@ The earlier open points "pricing and reuse policy" and "how the Next.js UI conne
 When a decision is made, the decision register shall be updated together with all affected specifications.
 
 A change in agent autonomy may, for example, affect the PRD, agent architecture, agent specifications, approval flow, API contracts and test plan.
-
 Documentation changes shall be part of the same version control as the associated implementation.
+
+## 4. ADR-083 — Clarification lifecycle and convergence (Task 05)
+
+| ID | Decision | Status |
+| --- | --- | --- |
+| ADR-083 | Persist structured clarification history per explicit run lineage, send it as revision context, deduplicate conservatively, detect stalled progress, and reuse only outputs with unchanged dependencies | Implemented locally; pending owner review; not deployed |
+
+**Status:** Implemented locally; pending owner review; not deployed.
+
+**Context:** Task 04 lineage preserved run ancestry, but retries passed answers as unstructured transcript text. Per-run agent question IDs changed, Scope & Requirements repeated estimation checklist questions, and prior answers/decisions were not a structured input to subsequent agent calls.
+
+**Decision:** Keep the existing file-backed JSON architecture. Each lineage revision carries a persistent clarification ledger with stable lineage IDs, normalized aliases, answer history, source/run/revision provenance, lifecycle events, resolution/reopening reasons, category, priority, and materiality. Send original meeting information and structured prior answers/requirements/decisions/assumptions/open material questions to relevant agents. Deduplicate only exact matches, clear checklist paraphrases, and unambiguous lead-in matches; uncertain candidates remain distinct. A complete answer resolves only when neither clarification agent re-raises it. Reopening resolved items requires new evidence or a changed blocking assessment. Two consecutive stalled rounds escalate to the owner without forcing approval.
+
+Use deterministic agent-input fingerprints to reuse only outputs whose dependencies are unchanged; regenerate the proposal and preserve all current quality, financial, and approval gates. Record content-free clarification and execution counts; keep raw answers out of browser idempotency storage and telemetry.
+
+**Alternatives rejected:** Append answers to the transcript (loses source fidelity and makes completeness ambiguous); treat omission as resolution (silently loses legitimate risk); fuzzy-merge every similar question (can suppress distinct requirements); impose an arbitrary retry cap or auto-approve (can accept an unsafe/incomplete proposal); introduce PostgreSQL, a new Azure resource, or runtime model changes (not justified for this task).
+
+**Boundary:** Code and tracked V4 documentation are local and uncommitted. Deployed Foundry instructions/schemas and production data were not changed. The tracked agent-instruction addenda are proposals pending owner authorization before any Foundry synchronization.

@@ -5,6 +5,9 @@ awaiting_approval: nothing is final until the owner decides (approvals.py).
 
 from __future__ import annotations
 
+import copy
+import hashlib
+import json
 from datetime import date, timedelta
 from uuid import uuid4
 
@@ -37,24 +40,103 @@ def run_chain(
     project_name: str = "",
     proposal_version: str = "1",
     run_id: str = "",
+    revision_context: dict | None = None,
+    previous_result: dict | None = None,
+    previous_fingerprints: dict | None = None,
 ) -> dict:
     """Run the agents. A proposal is drafted only when both names are given."""
     run_id = run_id or str(uuid4())
     with telemetry.span("scopepilot.run_chain", {"run.id": run_id}) as current:
         with telemetry.token_totals(current):
-            result = {"run_id": run_id, **_run_steps(transcript, market, start_date or next_monday(date.today()))}
+            result = {
+                "run_id": run_id,
+                **_run_steps(
+                    transcript,
+                    market,
+                    start_date or next_monday(date.today()),
+                    revision_context or {},
+                    previous_result or {},
+                    previous_fingerprints or {},
+                ),
+            }
             if customer_name and project_name:
                 _propose(result, customer_name, project_name, proposal_version)
+                if "proposal" in result:
+                    result["executed_agents"].append(setting("PROPOSAL_AGENT_NAME", "proposal-agent"))
+                    result["execution_metrics"]["executed"] += 1
         current.set_attribute("chain.status", result["status"])
         current.set_attribute("chain.blocking_reasons_count", len(result["blocking_reasons"]))
         # A count only: the texts can hold customer data.
         current.set_attribute("guard_overrides", len(result["guard_overrides"]))
+        current.set_attribute("agent.executions", result["execution_metrics"]["executed"])
+        current.set_attribute("agent.reused", result["execution_metrics"]["reused"])
         return result
 
 
-def _run_steps(transcript: str, market: str, start_date: date) -> dict:
-    meeting = call_agent(setting("MEETING_AGENT_NAME", "meeting-intelligence-agent"), transcript)
-    scope = call_agent(setting("SCOPE_AGENT_NAME", "scope-requirements-agent"), meeting)
+def _fingerprint(value: dict | str) -> str:
+    encoded = json.dumps(value, ensure_ascii=False, sort_keys=True, separators=(",", ":")).encode("utf-8")
+    return hashlib.sha256(encoded).hexdigest()
+
+
+def _cached_agent(
+    stage: str,
+    agent_name: str,
+    agent_input: dict | str,
+    previous_result: dict,
+    previous_fingerprints: dict,
+    fingerprints: dict,
+    executed: list[str],
+    reused: list[str],
+    *,
+    previous_value: dict | None = None,
+) -> dict:
+    fingerprint = _fingerprint(agent_input)
+    fingerprints[stage] = fingerprint
+    cached = previous_value if previous_value is not None else previous_result.get(stage)
+    if previous_fingerprints.get(stage) == fingerprint and isinstance(cached, dict):
+        reused.append(agent_name)
+        return copy.deepcopy(cached)
+    executed.append(agent_name)
+    return call_agent(agent_name, agent_input)
+
+
+def _run_steps(
+    transcript: str,
+    market: str,
+    start_date: date,
+    revision_context: dict,
+    previous_result: dict,
+    previous_fingerprints: dict,
+) -> dict:
+    fingerprints: dict[str, str] = {}
+    executed: list[str] = []
+    reused: list[str] = []
+    meeting_agent = setting("MEETING_AGENT_NAME", "meeting-intelligence-agent")
+    scope_agent = setting("SCOPE_AGENT_NAME", "scope-requirements-agent")
+    meeting_input = (
+        {"transcript": transcript, "revision_context": revision_context} if revision_context else transcript
+    )
+    meeting = _cached_agent(
+        "meeting_intelligence",
+        meeting_agent,
+        meeting_input,
+        previous_result,
+        previous_fingerprints,
+        fingerprints,
+        executed,
+        reused,
+    )
+    scope_input = {"meeting_intelligence": meeting, "revision_context": revision_context} if revision_context else meeting
+    scope = _cached_agent(
+        "scope_requirements",
+        scope_agent,
+        scope_input,
+        previous_result,
+        previous_fingerprints,
+        fingerprints,
+        executed,
+        reused,
+    )
 
     scope, overrides = apply_adr_066(scope)
     scope, deferred = move_deferred_requirements(scope)
@@ -69,18 +151,44 @@ def _run_steps(transcript: str, market: str, start_date: date) -> dict:
         "guard_overrides": overrides,
         "meeting_intelligence": meeting,
         "scope_requirements": scope,
+        "agent_input_fingerprints": fingerprints,
     }
     if status == "blocked":
+        result["execution_metrics"] = {"executed": len(executed), "reused": len(reused)}
+        result["executed_agents"] = executed
+        result["reused_agents"] = reused
         return result  # No later agent may run on a blocked scope.
 
     library = mockdata.component_library()
-    architecture = call_agent(
-        setting("SOLUTION_ARCHITECT_AGENT_NAME", "solution-architect-agent"),
-        {"scope": scope, "component_library": library},
+    architecture_agent = setting("SOLUTION_ARCHITECT_AGENT_NAME", "solution-architect-agent")
+    architecture_scope = {
+        key: value
+        for key, value in scope.items()
+        if key not in {"status", "blocking_reasons", "open_questions"}
+    }
+    architecture_input = {"scope": architecture_scope, "component_library": library}
+    architecture = _cached_agent(
+        "solution_architecture",
+        architecture_agent,
+        architecture_input,
+        previous_result,
+        previous_fingerprints,
+        fingerprints,
+        executed,
+        reused,
     )
-    counts = call_agent(
-        setting("ESTIMATION_AGENT_NAME", "estimation-agent"),
-        {"architecture": architecture, "component_library": library},
+    estimation_agent = setting("ESTIMATION_AGENT_NAME", "estimation-agent")
+    estimation_input = {"architecture": architecture, "component_library": library}
+    counts = _cached_agent(
+        "estimation_counts",
+        estimation_agent,
+        estimation_input,
+        previous_result,
+        previous_fingerprints,
+        fingerprints,
+        executed,
+        reused,
+        previous_value=previous_result.get("estimation_counts"),
     )
     # The agent only counts. The hours are computed here.
     with telemetry.span("estimate.size") as sizing:
@@ -96,12 +204,65 @@ def _run_steps(transcript: str, market: str, start_date: date) -> dict:
 
     resource_plan = None
     if planner := setting("RESOURCE_PLANNING_AGENT_NAME", "resource-planning-agent"):
-        resource_plan = _plan(planner, estimate, start_date, result)
+        planning_input = {
+            "start_date": start_date.isoformat(),
+            "estimate": estimate,
+            "team": mockdata.team_availability(),
+        }
+        raw_plan = _cached_agent(
+            "resource_plan",
+            planner,
+            planning_input,
+            previous_result,
+            previous_fingerprints,
+            fingerprints,
+            executed,
+            reused,
+            previous_value=previous_result.get("resource_plan"),
+        )
+        resource_plan = _check_plan(raw_plan, estimate, start_date, result)
     if financial := setting("FINANCIAL_AGENT_NAME", "financial-agent"):
-        result["financial"] = _price(financial, market, estimate, resource_plan)
-        result["guard_overrides"] = result["guard_overrides"] + result["financial"].pop("overrides")
+        financial_input = {"market": market, "estimate": estimate, "resource_plan": resource_plan}
+        financial_fingerprint = _fingerprint(financial_input)
+        fingerprints["financial"] = financial_fingerprint
+        if (
+            previous_fingerprints.get("financial") == financial_fingerprint
+            and isinstance(previous_result.get("financial"), dict)
+        ):
+            result["financial"] = copy.deepcopy(previous_result["financial"])
+            reused.append(financial)
+        else:
+            executed.append(financial)
+            result["financial"] = _price(financial, market, estimate, resource_plan)
+            result["guard_overrides"] = result["guard_overrides"] + result["financial"].pop("overrides")
     if reviewer := setting("RISK_QUALITY_AGENT_NAME", "risk-quality-agent"):
-        _review(reviewer, scope, architecture, estimate, resource_plan, result)
+        review_input = {
+            "scope": scope,
+            "architecture": architecture,
+            "estimate": estimate,
+            "resource_plan": resource_plan,
+            "financial": result.get("financial")
+            and {
+                "assessment": result["financial"]["assessment"],
+                "pricing": result["financial"]["pricing"],
+            },
+        }
+        if revision_context:
+            review_input["revision_context"] = revision_context
+        report = _cached_agent(
+            "risk_quality",
+            reviewer,
+            review_input,
+            previous_result,
+            previous_fingerprints,
+            fingerprints,
+            executed,
+            reused,
+        )
+        _apply_review(report, result)
+    result["execution_metrics"] = {"executed": len(executed), "reused": len(reused)}
+    result["executed_agents"] = executed
+    result["reused_agents"] = reused
     return result
 
 
@@ -136,21 +297,8 @@ def _propose(result: dict, customer_name: str, project_name: str, version: str) 
         result["status"] = "awaiting_approval"
 
 
-def _review(
-    agent_name: str, scope: dict, architecture: dict, estimate: dict, resource_plan: dict | None, result: dict
-) -> None:
-    """Internal quality report. A blocking one stops the chain before any proposal."""
-    financial = result.get("financial")
-    report = call_agent(
-        agent_name,
-        {
-            "scope": scope,
-            "architecture": architecture,
-            "estimate": estimate,
-            "resource_plan": resource_plan,
-            "financial": financial and {"assessment": financial["assessment"], "pricing": financial["pricing"]},
-        },
-    )
+def _apply_review(report: dict, result: dict) -> None:
+    """Apply the internal quality report. A blocking one stops the chain before any proposal."""
     with telemetry.span("risk_quality.check") as check:
         report, overrides = apply_risk_blocking(report)
         check.set_attribute("risk_quality.status", str(report.get("status")))
@@ -165,10 +313,9 @@ def _review(
         ]
 
 
-def _plan(agent_name: str, estimate: dict, start_date: date, result: dict) -> dict | None:
+def _check_plan(plan: dict, estimate: dict, start_date: date, result: dict) -> dict | None:
     """A plan that breaks a rule is kept for inspection but never passed on."""
     team = mockdata.team_availability()
-    plan = call_agent(agent_name, {"start_date": start_date.isoformat(), "estimate": estimate, "team": team})
     with telemetry.span("resource_plan.check") as check:
         plan, notes = normalise_plan(plan)
         result["guard_overrides"] = result["guard_overrides"] + notes

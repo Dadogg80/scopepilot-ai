@@ -40,3 +40,11 @@ In case of deviations the orchestrator goes back to the step that must be correc
 ## MVP status (12 December 2026)
 
 Required. Simple chain that stops for approval.
+
+## Task 05 revision lifecycle addendum (local proposal; not deployed)
+
+Treat every retry as a new run in the same explicit lineage, not as a new customer project. Pass the original transcript and structured clarification history to Meeting Intelligence, Scope & Requirements, and Risk & Quality. Keep customer answers separate from the source transcript, retain earlier answer and decision snapshots, and include unresolved material questions and relevant scope changes.
+
+Use backend lineage records as the source of stable clarification IDs and lifecycle status. Do not mark a question resolved because an agent omitted it; do not reopen a resolved question without new evidence or a changed blocking assessment. Send all owner-submitted answers in one revision where practical. Recalculate affected downstream stages when their fingerprinted inputs change, and reuse only validated outputs whose dependency inputs are unchanged. Escalate repeated no-progress rounds to the owner without forcing approval or bypassing quality and financial controls.
+
+This addendum updates the tracked V4 specification only. The deployed Foundry instructions and response schema remain unchanged pending owner authorization.

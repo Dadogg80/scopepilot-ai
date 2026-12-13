@@ -1,4 +1,9 @@
-import { retryIdempotencyKey } from "@/lib/retry-key-store";
+import {
+  retryIdempotencyKey,
+  type RetryAnswer,
+  type RetryDeferral,
+  type RetryReopening,
+} from "@/lib/retry-key-store";
 
 export type Step = {
   name: string;
@@ -41,7 +46,7 @@ export type Result = {
     project_overview: string;
     functional_requirements: Item[];
     out_of_scope: Item[];
-    assumptions: Item[];
+    assumptions: (Item & { requires_approval: boolean })[];
     open_questions?: Item[];
   };
   solution_architecture?: {
@@ -63,6 +68,43 @@ export type Result = {
   proposal?: { status: string; document?: string; problems?: string[] };
 };
 
+export type ClarificationAnswer = RetryAnswer;
+export type Clarification = {
+  id: string;
+  question: string;
+  category: string;
+  blocking?: boolean | null;
+  aliases?: string[];
+  priority: "blocking" | "important" | "optional";
+  materiality: "material" | "non_critical" | "unknown";
+  status: "open" | "answered" | "resolved" | "deferred" | "reopened";
+  customer_answer?: string | null;
+  answer_history?: { answer: string; run_id: string; created_at: string; changed?: boolean }[];
+  evidence?: string[];
+  sources?: { kind: string; agent: string; agent_id: string; source_item_ids?: string[]; run_id: string | null; revision: number | null; at?: string; source_quote?: string | null }[];
+  events?: { kind: string; agent: string; run_id: string | null; revision: number | null; at: string; reason?: string }[];
+  resolution_reason?: string | null;
+  originating_agent: string;
+  originating_run_id: string;
+  created_at: string;
+  resolved_at?: string | null;
+  reopening_justification?: string | null;
+  new_reason?: string | null;
+  introduced_in_revision?: number;
+};
+
+export type ClarificationProgress = {
+  round: number;
+  new_questions: number;
+  repeated_questions: number;
+  resolved_questions: number;
+  unresolved_material: number;
+  stalled_rounds: number;
+  stalled: boolean;
+  escalate_to_owner: boolean;
+  meaningful_progress: boolean;
+};
+
 export type Run = {
   id: string;
   status: string;
@@ -78,6 +120,11 @@ export type Run = {
   supersedes_run_id?: string | null;
   proposal_version?: string | null;
   lineage_history?: LineageEntry[];
+  clarifications?: Clarification[];
+  clarification_progress?: ClarificationProgress | null;
+  execution_metrics?: { executed: number; reused: number };
+  executed_agents?: string[];
+  reused_agents?: string[];
 };
 
 export type LineageEntry = {
@@ -100,6 +147,13 @@ export type RunSummary = {
   supersedes_run_id?: string | null;
   proposal_version?: string | null;
   approval_status?: string | null;
+  clarification_rounds?: number;
+  open_clarifications?: number;
+  new_clarifications?: number | null;
+  repeated_clarifications?: number | null;
+  resolved_clarifications?: number | null;
+  agent_executions?: number | null;
+  stalled_clarification?: boolean | null;
 };
 
 export type Proposal = {
@@ -163,6 +217,9 @@ export async function retryRun(
   runId: string,
   transcript?: string,
   sourceTranscript?: string,
+  answers: ClarificationAnswer[] = [],
+  reopenings: RetryReopening[] = [],
+  deferrals: RetryDeferral[] = [],
 ): Promise<RetryResult> {
   const effectiveTranscript = transcript === undefined
     ? sourceTranscript
@@ -171,14 +228,45 @@ export async function retryRun(
     throw new Error("The source transcript is unavailable; the retry was not sent.");
   }
 
-  const key = await retryIdempotencyKey(runId, effectiveTranscript);
-  const fingerprint = JSON.stringify([runId, effectiveTranscript]);
+  const normalizedAnswers = answers
+    .map(({ clarification_id, answer, complete }) => ({ clarification_id, answer: answer.trim(), complete: complete === true }))
+    .filter(({ answer }) => answer.length > 0)
+    .sort((left, right) => left.clarification_id.localeCompare(right.clarification_id));
+  const normalizedReopenings = reopenings
+    .map(({ clarification_id, reason, evidence, blocking }) => ({
+      clarification_id,
+      reason: reason.trim(),
+      ...(evidence?.trim() ? { evidence: evidence.trim() } : {}),
+      ...(blocking === undefined || blocking === null ? {} : { blocking }),
+    }))
+    .filter(({ reason }) => reason.length > 0)
+    .sort((left, right) => left.clarification_id.localeCompare(right.clarification_id));
+  const normalizedDeferrals = deferrals
+    .map(({ clarification_id, reason }) => ({ clarification_id, reason: reason.trim() }))
+    .filter(({ reason }) => reason.length > 0)
+    .sort((left, right) => left.clarification_id.localeCompare(right.clarification_id));
+  const key = await retryIdempotencyKey(
+    runId,
+    effectiveTranscript,
+    normalizedAnswers,
+    normalizedReopenings,
+    normalizedDeferrals,
+  );
+  const fingerprint = JSON.stringify([runId, effectiveTranscript, normalizedAnswers, normalizedReopenings, normalizedDeferrals]);
   const pending = retriesInFlight.get(fingerprint);
   if (pending) return pending;
 
   const init: RequestInit = transcript === undefined
+    && !normalizedAnswers.length
+    && !normalizedReopenings.length
+    && !normalizedDeferrals.length
     ? { method: "POST" }
-    : json({ transcript: effectiveTranscript });
+    : json({
+      ...(transcript === undefined ? {} : { transcript: effectiveTranscript }),
+      ...(normalizedAnswers.length ? { answers: normalizedAnswers } : {}),
+      ...(normalizedReopenings.length ? { reopenings: normalizedReopenings } : {}),
+      ...(normalizedDeferrals.length ? { deferrals: normalizedDeferrals } : {}),
+    });
   const headers = new Headers(init.headers);
   headers.set("Idempotency-Key", key);
   init.headers = headers;

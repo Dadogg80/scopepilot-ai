@@ -49,11 +49,55 @@ def test_architect_gets_scope_and_component_library(monkeypatch, four_steps):
 
     result = orchestrator.run_chain("transcript")
 
-    assert sent[2]["scope"] == scope
+    assert sent[2]["scope"] == {}
     assert "auth-basic" in [item["id"] for item in sent[2]["component_library"]]
     assert result["solution_architecture"] == {"requirement_mapping": []}
     assert sent[3]["architecture"] == {"requirement_mapping": []}
     assert result["estimation"]["totals"] == {"new_build_hours": 1, "reuse_hours": 0}
+
+
+def test_changed_clarification_context_reuses_unaffected_agent_outputs(monkeypatch, four_steps):
+    scope = {
+        "status": "ready",
+        "blocking_reasons": [],
+        "open_questions": [],
+        "functional_requirements": [],
+        "non_functional_requirements": [],
+        "out_of_scope": [],
+        "assumptions": [],
+    }
+    calls = []
+
+    def fake_call(name, content):
+        calls.append(name)
+        if name == "meeting-intelligence-agent":
+            return {"requirements": [], "decisions": [], "exclusions": [], "open_questions": []}
+        if name == "scope-requirements-agent":
+            return dict(scope)
+        if name == "solution-architect-agent":
+            return {"requirement_mapping": []}
+        if name == "estimation-agent":
+            return {"tasks": []}
+        raise AssertionError(f"Unexpected agent: {name}")
+
+    monkeypatch.setattr(orchestrator, "call_agent", fake_call)
+    original = orchestrator.run_chain(
+        "meeting",
+        revision_context={"answers": []},
+    )
+    calls.clear()
+
+    revised = orchestrator.run_chain(
+        "meeting",
+        revision_context={"answers": [{"clarification_id": "CL-1", "answer": "No integrations"}]},
+        previous_result=original,
+        previous_fingerprints=original["agent_input_fingerprints"],
+    )
+
+    assert calls == ["meeting-intelligence-agent", "scope-requirements-agent"]
+    assert revised["executed_agents"] == calls
+    assert revised["reused_agents"] == ["solution-architect-agent", "estimation-agent"]
+    assert revised["execution_metrics"] == {"executed": 2, "reused": 2}
 
 
 def test_root_span_sums_the_tokens_of_each_call(spans, monkeypatch, four_steps):

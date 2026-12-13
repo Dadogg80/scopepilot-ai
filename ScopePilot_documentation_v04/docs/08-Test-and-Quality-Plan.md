@@ -156,3 +156,32 @@ Exact numerical quality and performance thresholds must be established before pr
 ## 7. Overall quality criteria (carried over from V3)
 
 Every proposed deliverable shall be traceable to planned tasks. Every planned task shall have feasible capacity or a visible gap. Every financial result shall be reproducible. No confidential internal rates or margins shall appear in customer-facing artefacts. See `01-PRD.md` chapter 12.
+
+## 8. Task 05 clarification lifecycle regression scenarios
+
+These are deterministic synthetic tests with mocked agent responses; they do not call Foundry or incur inference cost.
+
+| Scenario | Expected result |
+| --- | --- |
+| Several clarification rounds | Stable lineage IDs and answer/source/event history persist across child runs; original transcript remains unchanged |
+| Same question from both clarification agents | One record retains both sources and source-agent provenance |
+| Equivalent checklist phrasing | Clear budget, volume, deadline, and integration paraphrases merge conservatively |
+| Ambiguous, negated, or qualified wording | A separate question is retained; candidate similarity never silently suppresses it |
+| Previously resolved question omitted | It remains resolved; omission does not change lifecycle state |
+| Owner defers an open question | The reason and provenance are persisted; deferral remains unresolved and a later agent re-emission reopens it |
+| Resolved question re-emitted without new evidence | It stays resolved and is not silently reopened |
+| Resolved question with new source evidence or changed blocking assessment | It reopens with a reason, provenance, and preserved earlier history |
+| Partial customer answer | Answer is stored as incomplete and issue remains open/reviewable |
+| Complete customer answer | It resolves only when neither clarification agent re-raises it; otherwise it is reopened for owner review |
+| Changed or contradictory answer/requirement | Old and new answer values remain in history, changed state is visible, and downstream review receives both |
+| Genuine new material question | A new stable ID and source are recorded; materiality remains blocking where the scope agent says blocking |
+| Non-critical unknown | It remains important/optional rather than blocking and is not fabricated; an explicit assumption retains approval requirements |
+| No-progress revisions | Consecutive stalled rounds are measured and owner escalation appears after two; no automatic proposal approval is offered |
+| Agent-output reuse | Matching input fingerprints reuse unaffected outputs; changed scope/dependency inputs invalidate affected downstream stages |
+| Approval/financial safeguards | Existing risk blocking, deterministic pricing, margin thresholds, and human proposal approval remain required |
+| Retry idempotency | Structured answer/completeness/reopening/deferral changes affect the server fingerprint; browser storage contains only hash and UUID |
+| Telemetry safety | Clarification counts and execution counts are recorded without question, transcript, evidence, answer, or customer content |
+
+Implementation tests live in `backend/tests/test_clarifications.py`, `backend/tests/test_api.py`, `backend/tests/test_telemetry.py`, `frontend/components/open-questions.test.tsx`, and `frontend/lib/api.test.ts`. Final execution counts and build results are recorded below after local validation. No live Foundry evaluation is authorized by this task.
+
+**Task 05 local validation:** `.venv/bin/python -m pytest -q` — 237 passed, 1 deselected; after the final API input-validation guard, `backend/tests/test_api.py` — 31 passed; `cd frontend && npm test` — 17 files, 158 tests passed; `npm run typecheck` passed; `npm run build` passed; `git diff --check` passed. No live Foundry call/evaluation was run. Changes remain local and uncommitted; deployed Foundry instructions, production data and infrastructure were not changed.
