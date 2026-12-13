@@ -2,6 +2,8 @@
 
 Next.js (App Router, TypeScript, Tailwind) on top of the local API. Pages: new run, run status, and proposal review with approval and contract draft.
 
+Use Node.js 22.9+ or 24. Set a nonempty SCOPEPILOT_API_KEY in the repository root `.env`. Both servers use this one value. Restart FastAPI after a change. Never put the key in a NEXT_PUBLIC_ variable.
+
 Start the API first, from the repository root:
 
 ```bash
@@ -18,7 +20,9 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000. `NEXT_PUBLIC_API_URL` (see `.env.example`) points to another API address. Checks: `npm run typecheck` and `npm test`.
+Open http://localhost:3000 or http://127.0.0.1:3000. The browser calls same-origin `/api` routes. Next.js adds the key on the server and forwards requests to http://127.0.0.1:8000 by default. A server environment variable takes precedence over the root file. To target a trusted remote backend, set `SCOPEPILOT_API_URL` in `frontend/.env.local` to its HTTPS origin and restart Next.js. The key must match that backend. The old NEXT_PUBLIC_API_URL setting is unused.
+
+Run `npm run typecheck` and `npm test` to check the frontend.
 
 There is no login. Both servers listen on 127.0.0.1 only; do not host this before authentication exists (ADR-061, ADR-074).
 

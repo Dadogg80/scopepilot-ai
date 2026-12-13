@@ -1,5 +1,3 @@
-export const API = process.env.NEXT_PUBLIC_API_URL ?? "http://127.0.0.1:8000";
-
 export type Step = {
   name: string;
   status: "running" | "done" | "failed";
@@ -68,9 +66,11 @@ export type Proposal = {
 export async function api<T>(path: string, init?: RequestInit): Promise<T> {
   let response: Response;
   try {
-    response = await fetch(`${API}${path}`, { cache: "no-store", ...init });
+    const headers = new Headers(init?.headers);
+    headers.set("X-ScopePilot-Client", "web");
+    response = await fetch(`/api${path}`, { ...init, headers, cache: "no-store" });
   } catch {
-    throw new Error(`Cannot reach the API at ${API}. Is it running?`);
+    throw new Error("Cannot reach the local ScopePilot server.");
   }
   const body = await response.json().catch(() => ({}));
   if (!response.ok) {
