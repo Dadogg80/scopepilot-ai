@@ -18,7 +18,13 @@ export type Pricing = {
 export type Result = {
   blocking_reasons?: string[];
   meeting_intelligence?: { requirements: Item[]; exclusions: Item[]; open_questions: Item[] };
-  scope_requirements?: { project_overview: string; functional_requirements: Item[]; out_of_scope: Item[]; assumptions: Item[] };
+  scope_requirements?: {
+    project_overview: string;
+    functional_requirements: Item[];
+    out_of_scope: Item[];
+    assumptions: Item[];
+    open_questions?: Item[];
+  };
   solution_architecture?: {
     architecture_summary: string;
     requirement_mapping: { requirement_id: string; decision: string; component_id: string | null; rationale: string }[];
@@ -43,6 +49,7 @@ export type Run = {
   status: string;
   customer_name?: string;
   project_name?: string;
+  transcript?: string;
   steps: Step[];
   error: string | null;
   approval_status: string | null;

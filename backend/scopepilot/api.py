@@ -200,14 +200,24 @@ def _queue(background: BackgroundTasks, transcript: str, audio: Path | None, opt
     return {"run_id": state["id"]}
 
 
+class Retry(BaseModel):
+    transcript: str | None = None  # a corrected transcript, or one with the customer's answers added
+
+
 @app.post("/runs/{run_id}/retry", status_code=202)
-def retry(run_id: str, background: BackgroundTasks) -> dict:
-    """A new run with the same input. The old one is kept."""
+def retry(run_id: str, background: BackgroundTasks, body: Retry | None = None) -> dict:
+    """A new run with the same input, or a corrected transcript. The old one is kept."""
     state = _load(run_id)
     given = dict(state.get("input") or {})
     transcript = given.pop("transcript", "")
-    if state["status"] not in ("failed", "blocked") or not transcript:
-        raise HTTPException(409, "Only a failed or blocked run with a transcript can be retried")
+    if body and body.transcript is not None:
+        # A corrected or clarified transcript starts a new run from any finished one.
+        transcript = body.transcript.strip()
+        allowed = state["status"] not in ("queued", "running")
+    else:
+        allowed = state["status"] in ("failed", "blocked")
+    if not allowed or not transcript:
+        raise HTTPException(409, "Only a failed or blocked run can be run again as it is. A finished run needs a new transcript")
     given["start_date"] = given["start_date"] and date.fromisoformat(given["start_date"])
     return _queue(background, transcript, None, given)
 
@@ -247,6 +257,7 @@ def get_run(run_id: str) -> dict:
     document = ((state.get("result") or {}).get("proposal") or {}).get("dto") or {}
     for key in ("customer_name", "project_name"):
         state[key] = given.get(key) or document.get(key, "")
+    state["transcript"] = given.get("transcript", "")
     try:
         state["approval_status"] = approvals.find_request(RUNS / "approvals", state["id"])["status"]
     except approvals.ApprovalError:

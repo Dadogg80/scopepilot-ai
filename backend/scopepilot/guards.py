@@ -46,6 +46,42 @@ def apply_adr_066(scope: dict) -> tuple[dict, list[str]]:
     return corrected, blockers
 
 
+# Work the customer defers ("evaluate version 2 after the MVP") is not part of this estimate.
+DEFERRED = re.compile(
+    r"\b(version|v)\s?2\b|\bphase\s?(2|two)\b|\b(second|later|next|future) (phase|version|release)\b|\bpost[- ]?(MVP|PoC)\b"
+    r"|\b(evaluate|consider|revisit|assess|review|plan)\b[^.]*\bafter\b[^.]*\b(MVP|PoC)\b",
+    re.IGNORECASE,
+)
+
+
+def move_deferred_requirements(scope: dict) -> tuple[dict, list[str]]:
+    """Move functional requirements about later phases to out_of_scope, where the agent is told to put them."""
+    kept, moved = [], []
+    for item in scope.get("functional_requirements", []):
+        (moved if DEFERRED.search(item.get("text", "")) else kept).append(item)
+    if not moved:
+        return scope, []
+
+    out_of_scope = list(scope.get("out_of_scope", []))
+    taken = {entry.get("id") for entry in out_of_scope}
+    notes = []
+    for item in moved:
+        number = len(out_of_scope) + 1
+        while f"OOS-{number}" in taken:
+            number += 1
+        taken.add(f"OOS-{number}")
+        out_of_scope.append(
+            {
+                "id": f"OOS-{number}",
+                "text": f"Deferred to a later phase: {item['text']}",
+                "source_item_ids": item.get("source_item_ids", []),
+                "source_quotes": item.get("source_quotes", []),
+            }
+        )
+        notes.append(f"Scope: {item.get('id')} is about a later phase and was moved to out of scope")
+    return {**scope, "functional_requirements": kept, "out_of_scope": out_of_scope}, notes
+
+
 def apply_financial_flags(assessment: dict, pricing: dict) -> tuple[dict, list[str]]:
     """Set the approval flags from the calculator's result, whatever the agent wrote."""
     flags = {

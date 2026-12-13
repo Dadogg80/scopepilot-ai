@@ -21,7 +21,7 @@ export function Sidebar() {
       <Link href="/" className="flex items-center gap-2 text-lg font-semibold">
         <span aria-hidden className="flex size-8 items-center justify-center rounded-lg bg-glow font-bold text-navy">S</span>ScopePilot AI
       </Link>
-      <Link href="/new" className="rounded-lg bg-white px-3 py-2 text-center font-semibold text-navy">New run</Link>
+      <Link href="/new" className="rounded-lg bg-white px-3 py-2 text-center font-semibold text-navy">Prepare meeting</Link>
       <nav aria-label="Recent runs" className="space-y-1">
         <Link href="/" className="block rounded px-2 py-1 hover:bg-white/10" aria-current={path === "/" ? "page" : undefined}>All runs</Link>
         {runs.slice(0, 12).map((run) => (

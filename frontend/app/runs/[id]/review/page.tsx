@@ -59,6 +59,7 @@ export default function Review() {
   const result = run?.result;
   const pricing = result?.financial?.pricing;
   const findings = result?.risk_quality?.findings ?? [];
+  const questions = result?.scope_requirements?.open_questions ?? [];
   return (
     <div className="space-y-5">
       <Link href={`/runs/${id}`} className="underline">Back to the run</Link>
@@ -112,6 +113,13 @@ export default function Review() {
                       <tr key={k}><th>{k}</th><td className="tabular-nums">{pricing.currency} {v}</td></tr>
                     ))}
                   </tbody></table>
+                </div>
+              )}
+              {questions.length > 0 && (
+                <div className="card space-y-2">
+                  <h3>Open questions <span className="help">({questions.length})</span></h3>
+                  <ul className="list-disc space-y-1 pl-5 text-sm">{questions.map((q) => <li key={q.id}>{q.text}</li>)}</ul>
+                  <Link href={`/runs/${id}`} className="help underline">Answer them on the run page</Link>
                 </div>
               )}
               {findings.length > 0 && (

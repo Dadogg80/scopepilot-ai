@@ -4,11 +4,13 @@ import Link from "next/link";
 import { useParams, useRouter } from "next/navigation";
 import { useEffect, useState } from "react";
 import { Kpi } from "@/components/charts";
+import { BlockedPanel } from "@/components/blocked";
+import { OpenQuestions } from "@/components/open-questions";
 import { Pipeline } from "@/components/pipeline";
 import { stepResult } from "@/components/results";
 import { AGENTS, Steps } from "@/components/steps";
 import { Chip, ErrorNote } from "@/components/ui";
-import { api, type Run } from "@/lib/api";
+import { api, json, type Run } from "@/lib/api";
 
 export default function RunDetail() {
   const { id } = useParams<{ id: string }>();
@@ -47,9 +49,9 @@ export default function RunDetail() {
     return () => clearInterval(tick);
   }, [active]);
 
-  async function retry() {
+  async function retry(transcript?: string) {
     try {
-      const { run_id } = await api<{ run_id: string }>(`/runs/${id}/retry`, { method: "POST" });
+      const { run_id } = await api<{ run_id: string }>(`/runs/${id}/retry`, transcript === undefined ? { method: "POST" } : json({ transcript }));
       router.push(`/runs/${run_id}`);
     } catch (problem) {
       setError((problem as Error).message);
@@ -96,13 +98,8 @@ export default function RunDetail() {
       {run.approval_status && status !== "awaiting_approval" && <Link href={`/runs/${id}/review`} className="cta">Open the proposal</Link>}
 
       {error && <ErrorNote>{error}</ErrorNote>}
-      {(run.status === "failed" || run.status === "blocked") && (
-        <div className="space-y-2">
-          {run.error && <ErrorNote>{run.error}</ErrorNote>}
-          {run.result?.blocking_reasons?.map((reason, i) => <ErrorNote key={`${reason}-${i}`}>{reason}</ErrorNote>)}
-          <button onClick={retry}>Run again with the same input</button>
-        </div>
-      )}
+      {(run.status === "failed" || run.status === "blocked") && <BlockedPanel key={run.id} run={run} onRetry={retry} />}
+      {!active && <OpenQuestions key={run.id} run={run} onRerun={retry} />}
 
       <Steps steps={run.steps} now={now} detail={(name) => stepResult(name, run.result)} />
     </div>

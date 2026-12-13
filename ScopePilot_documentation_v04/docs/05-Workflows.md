@@ -51,6 +51,8 @@ The user shall have access to a structured interview guide that covers:
 
 Advanced AI-assisted guidance during the meeting itself is deferred to phase 2.
 
+**Implemented (13 December 2026, ADR-078).** The dashboard button "Prepare meeting" opens the New run page, which starts with a Prepare step: customer, project, market and start date, then the interview guide as a checklist in English or Norwegian (the user picks the language). The seven themes are goals and value, what it must do, existing systems and data, technical requirements and integrations, scope and later phases, volumes and scale, and timeline, budget and decisions. Four questions are marked "Sizes the estimate" (integrations, volumes, deadline, budget): they are the same items the Scope & Requirements Agent adds as open questions when the transcript does not answer them. "Start the meeting" opens the capture step, which shows the guide beside the recording. The ticks stay in the browser and are not sent to the agents. The questions live in one file, `frontend/lib/discovery.ts`, and can be copied or downloaded as Markdown.
+
 ## 3. Meeting handling
 
 With documented consent, meetings shall be recorded and transcribed in Norwegian and English.
@@ -66,6 +68,8 @@ Scope & Requirements Agent shall identify conflicting requirements, missing info
 The user shall be able to answer questions directly, ask the agent to prepare an email to the customer, or postpone the clarification.
 
 Critical gaps shall block approval of the affected part of the requirements specification.
+
+**Implemented (13 December 2026, ADR-077, ADR-078).** The run page shows the open questions as a card. The owner can type the customer's answers and run again (the answers are added to the transcript and a new run starts; the old one is kept), or copy the questions as a draft email. A blocked or failed run lists each distinct reason once with a count, says what each kind of blocker means, and offers to edit the transcript and run again. Requirements about a later phase are moved to out of scope in code before the architecture runs.
 
 ## 5. Change management
 

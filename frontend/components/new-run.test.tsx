@@ -6,20 +6,53 @@ import { encodeWav } from "@/lib/wav";
 vi.mock("next/navigation", () => ({ useRouter: () => ({ push: vi.fn() }) }));
 afterEach(cleanup);
 
-test("recording needs consent first", () => {
+function prepare() {
   render(<NewRun />);
+  fireEvent.change(screen.getByLabelText(/Customer name/), { target: { value: "Fjordvik" } });
+  fireEvent.change(screen.getByLabelText(/Project name/), { target: { value: "Portal" } });
+}
+
+const startMeeting = () => fireEvent.submit(screen.getByRole("button", { name: "Start the meeting" }).closest("form")!);
+
+test("the meeting is not started without a customer and a project", () => {
+  render(<NewRun />);
+
+  expect((screen.getByLabelText(/Customer name/) as HTMLInputElement).required).toBe(true);
+  expect((screen.getByLabelText(/Project name/) as HTMLInputElement).required).toBe(true);
+  expect(screen.queryByRole("button", { name: "Start recording" })).toBeNull();
+});
+
+test("the questions switch language and keep what was ticked", () => {
+  prepare();
+  fireEvent.click(screen.getAllByRole("checkbox")[0]);
+
+  fireEvent.click(screen.getAllByLabelText("Norsk")[0]);
+
+  expect(screen.getAllByText("Hvilket problem skal prosjektet løse, og for hvem?").length).toBeGreaterThan(0);
+  expect((screen.getAllByRole("checkbox")[0] as HTMLInputElement).checked).toBe(true);
+});
+
+test("recording needs consent first", () => {
+  prepare();
+  startMeeting();
   const start = screen.getByRole("button", { name: "Start recording" }) as HTMLButtonElement;
 
   expect(start.disabled).toBe(true);
-  fireEvent.click(screen.getByRole("checkbox"));
+  fireEvent.click(screen.getByLabelText(/agreed to be recorded/));
   expect(start.disabled).toBe(false);
 });
 
-test("a run is not started without a transcript", () => {
-  render(<NewRun />);
-  fireEvent.submit(screen.getByRole("button", { name: "Start the run" }).closest("form")!);
+test("the run cannot be checked without a transcript", () => {
+  prepare();
+  startMeeting();
 
-  expect(screen.getByRole("alert").textContent).toContain("Add the meeting first");
+  expect((screen.getByRole("button", { name: "Continue to check" }) as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByRole("tab", { name: /Paste transcript/ }));
+  fireEvent.change(screen.getByLabelText(/^Transcript/), { target: { value: "We need a portal." } });
+  fireEvent.click(screen.getByRole("button", { name: "Continue to check" }));
+
+  expect(screen.getByRole("button", { name: "Start the run" })).toBeTruthy();
+  expect(screen.getByText("Fjordvik")).toBeTruthy();
 });
 
 test("writes a 16 kHz mono WAV header", () => {

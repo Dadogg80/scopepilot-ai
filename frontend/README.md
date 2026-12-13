@@ -1,6 +1,6 @@
 # Frontend
 
-Next.js (App Router, TypeScript, Tailwind) on top of the local API. Pages: new run, run status, and proposal review with approval and contract draft.
+Next.js (App Router, TypeScript, Tailwind) on top of the local API. Pages: new run (Prepare, Meeting, Check and start), run status, and proposal review with approval and contract draft. The interview guide for customer meetings, in English and Norwegian, is the single file `lib/discovery.ts`.
 
 Use Node.js 22.9+ or 24. Set a nonempty SCOPEPILOT_API_KEY in the repository root `.env`. Both servers use this one value. Restart FastAPI after a change. Never put the key in a NEXT_PUBLIC_ variable.
 

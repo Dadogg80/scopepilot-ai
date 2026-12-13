@@ -10,7 +10,14 @@ from uuid import uuid4
 
 from . import mockdata, telemetry
 from .agents.foundry_client import AgentError, call_agent, setting
-from .guards import apply_adr_066, apply_financial_flags, apply_risk_blocking, normalise_counts, normalise_plan
+from .guards import (
+    apply_adr_066,
+    apply_financial_flags,
+    apply_risk_blocking,
+    move_deferred_requirements,
+    normalise_counts,
+    normalise_plan,
+)
 from .plan_checks import check_plan
 from .sizing import size_estimate
 from .proposal import AGENT_FIELDS, build_dto, check_draft
@@ -50,6 +57,8 @@ def _run_steps(transcript: str, market: str, start_date: date) -> dict:
     scope = call_agent(setting("SCOPE_AGENT_NAME", "scope-requirements-agent"), meeting)
 
     scope, overrides = apply_adr_066(scope)
+    scope, deferred = move_deferred_requirements(scope)
+    overrides = overrides + deferred
     status = scope.get("status")
     if status not in ("ready", "blocked"):
         raise AgentError(f"The scope agent returned an unknown status: {status!r}")

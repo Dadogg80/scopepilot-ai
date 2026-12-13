@@ -7,7 +7,7 @@
 - `scopepilot/agents/foundry_client.py`: `call_agent`, the shared way to call a Foundry agent.
 - `scopepilot/orchestrator.py`: Meeting Intelligence, Scope & Requirements, Solution Architect, then Estimation (the last two get the component library). Stops if the scope is `blocked`.
 - `scopepilot/telemetry.py`: OpenTelemetry tracing to Application Insights. Off unless `APPLICATIONINSIGHTS_CONNECTION_STRING` is set in `.env`; message content is not recorded.
-- `scopepilot/guards.py`: enforces ADR-066 in code. Blockers about budget, volumes, deadline or integrations alone never stop the chain.
+- `scopepilot/guards.py`: enforces ADR-066 in code. Blockers about budget, volumes, deadline or integrations alone never stop the chain. `move_deferred_requirements` moves requirements about a later phase to out of scope (ADR-077).
 - `scopepilot/estimate_checks.py`: recomputes the estimate's totals and rejects invalid ranges or reuse hours that differ from the library.
 - `scopepilot/pricing_tool.py`: the `calculate_pricing` function tool for the Financial agent. The model passes only the market.
 - `scopepilot/plan_checks.py`: checks the resource plan against `team.json` (no overbooking or double booking, hours add up). A plan that fails is not passed on.

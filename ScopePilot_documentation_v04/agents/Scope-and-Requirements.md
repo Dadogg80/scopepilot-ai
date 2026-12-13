@@ -60,6 +60,8 @@ This section mirrors the agent as configured in Foundry Agent Service. This file
 | Response format | Text format = JSON Schema, strict (`scope_requirements_spec`) |
 | Tools | None. The default "Web search" tool has been removed (it blocks JSON mode and sends data outside the Azure boundary) |
 
+**Checks in code** (`guards.py`): `apply_adr_066` enforces ADR-066, and `move_deferred_requirements` (ADR-077) moves a functional requirement about a later phase (for example "evaluate version 2 after the MVP") to `out_of_scope` before the architecture runs, whatever the model returned. The instructions below are unchanged.
+
 **Instructions (exact text):**
 
 ```

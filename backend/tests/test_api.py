@@ -80,6 +80,33 @@ def test_a_failed_run_reports_a_safe_error(client, monkeypatch):
     assert client.post(f"/runs/{state['id']}/retry").status_code == 202
 
 
+def test_a_failed_run_can_be_retried_with_a_corrected_transcript(client, monkeypatch):
+    seen = []
+
+    def broken(transcript, **kwargs):
+        seen.append(transcript)
+        raise RuntimeError("boom")
+
+    monkeypatch.setattr(api, "run_chain", broken)
+    first = client.get(f"/runs/{start(client, transcript='original').json()['run_id']}").json()
+    assert first["transcript"] == "original"
+
+    retried = client.post(f"/runs/{first['id']}/retry", json={"transcript": "  corrected  "}).json()["run_id"]
+
+    assert seen == ["original", "corrected"]
+    assert client.get(f"/runs/{retried}").json()["transcript"] == "corrected"
+    assert retried != first["id"]
+    assert client.post(f"/runs/{first['id']}/retry", json={"transcript": "  "}).status_code == 409
+
+
+def test_a_finished_run_can_be_run_again_only_with_a_changed_transcript(client):
+    run_id = start(client).json()["run_id"]
+
+    assert client.post(f"/runs/{run_id}/retry").status_code == 409
+    again = client.post(f"/runs/{run_id}/retry", json={"transcript": "meeting\n\nAnswers"})
+    assert again.status_code == 202
+    assert client.get(f"/runs/{again.json()['run_id']}").json()["transcript"] == "meeting\n\nAnswers"
+
 def test_audio_is_transcribed_and_not_kept(client, monkeypatch):
     seen = {}
 

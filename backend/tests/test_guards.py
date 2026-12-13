@@ -1,7 +1,7 @@
 import pytest
 
 from scopepilot import orchestrator
-from scopepilot.guards import apply_adr_066, normalise_counts, normalise_plan
+from scopepilot.guards import apply_adr_066, move_deferred_requirements, normalise_counts, normalise_plan
 
 
 def blocked(*reasons, question=None, priority="must"):
@@ -42,6 +42,29 @@ def test_non_blocking_reasons_are_downgraded():
 )
 def test_real_or_unexplained_blockers_stay(scope):
     assert apply_adr_066(scope) == (scope, [])
+
+
+def test_requirements_about_a_later_phase_move_to_out_of_scope():
+    def requirement(number, text):
+        return {"id": f"FR-{number}", "text": text, "priority": "should", "source_item_ids": [f"REQ-{number}"], "source_quotes": ["q"]}
+
+    scope = {
+        "functional_requirements": [
+            requirement(1, "Complete the MVP backend to finish the MVP."),
+            requirement(2, "Test and verify that the MVP backend works well after completion."),
+            requirement(3, "Evaluate version 2 after completing the MVP."),
+            requirement(4, "Add the insurance checks in phase two."),
+        ],
+        "out_of_scope": [{"id": "OOS-1", "text": "Mobile app", "source_item_ids": [], "source_quotes": []}],
+    }
+    corrected, notes = move_deferred_requirements(scope)
+
+    assert [item["id"] for item in corrected["functional_requirements"]] == ["FR-1", "FR-2"]
+    assert [item["id"] for item in corrected["out_of_scope"]] == ["OOS-1", "OOS-2", "OOS-3"]
+    assert corrected["out_of_scope"][1]["text"] == "Deferred to a later phase: Evaluate version 2 after completing the MVP."
+    assert corrected["out_of_scope"][1]["source_item_ids"] == ["REQ-3"]
+    assert len(notes) == 2 and len(scope["functional_requirements"]) == 4  # the input is not changed
+    assert move_deferred_requirements(corrected) == (corrected, [])
 
 
 def test_chain_continues_after_an_override(monkeypatch, four_steps):

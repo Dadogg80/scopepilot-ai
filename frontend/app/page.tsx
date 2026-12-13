@@ -34,12 +34,12 @@ export default function Dashboard() {
         <div>
           <h1 className="!text-3xl">From meeting to signed-off proposal</h1>
           <p className="mt-2 max-w-prose text-slate-200">
-            {waiting.length ? `${waiting.length} proposal${waiting.length === 1 ? " is" : "s are"} waiting for your decision.` : "Record a meeting and eight agents draft the proposal for you."}
+            {waiting.length ? `${waiting.length} proposal${waiting.length === 1 ? " is" : "s are"} waiting for your decision.` : "Prepare the meeting, record it, and eight agents draft the proposal for you."}
           </p>
         </div>
         <div className="flex gap-2">
           {waiting[0] && <Link href={`/runs/${waiting[0].id}/review`} className="rounded-lg bg-glow px-4 py-2 font-semibold text-navy">Review next</Link>}
-          <Link href="/new" className="rounded-lg bg-white px-4 py-2 font-semibold text-navy">New run</Link>
+          <Link href="/new" className="rounded-lg bg-white px-4 py-2 font-semibold text-navy">Prepare meeting</Link>
         </div>
       </section>
 
@@ -58,8 +58,8 @@ export default function Dashboard() {
       {runs?.length === 0 && (
         <div className="card py-12 text-center">
           <h2>No runs yet</h2>
-          <p className="help mx-auto max-w-md">Record a meeting, upload audio or paste a transcript to get your first proposal draft.</p>
-          <Link href="/new" className="cta mt-4">Start the first run</Link>
+          <p className="help mx-auto max-w-md">Prepare your first customer meeting with the interview guide. Then record it, upload audio or paste a transcript to get a proposal draft.</p>
+          <Link href="/new" className="cta mt-4">Prepare the first meeting</Link>
         </div>
       )}
 

@@ -173,6 +173,14 @@ Agreed with the owner and incorporated in `02`–`09`, the agent files and `mock
 
 - Timeline rows are computed from the phase dates, whole-project phases are not listed as milestones, and the team table shows each role's share of the work (sums to 100 %). The golden case starts on 2027-01-04 by default.
 
+## Meeting preparation and clearer blocked runs (13 December)
+
+- The New run page is now three steps: Prepare, Meeting, Check and start. The dashboard and sidebar button is "Prepare meeting". Prepare holds the names, market, start date and an interview guide (FR-MTG-002) in English or Norwegian, with seven themes and four questions marked as sizing the estimate. The guide is shown beside the recording. It can be copied or downloaded; ticks are not sent to the agents (ADR-078).
+- A blocked or failed run lists each distinct reason once with a count, explains what the blocker means, and lets the owner edit the transcript and run again. The run page shows open questions as a card, with a draft email and a way to run again with the customer's answers. Review lists the open questions.
+- `POST /runs/{id}/retry` takes an optional transcript, and `GET /runs/{id}` returns the transcript (ADR-078).
+- A requirement about a later phase is moved to out of scope in code before the architecture runs, after a run was blocked on "evaluate version 2 after the MVP" (ADR-077, proposed).
+- Fixed duplicate React keys when the same blocking reason came more than once.
+
 ## FastAPI layer (13 December)
 
 - A local API for runs, proposals, approval and contract drafts (ADR-074, proposed). No login; 127.0.0.1 only.

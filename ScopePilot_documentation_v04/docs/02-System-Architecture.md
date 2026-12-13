@@ -740,10 +740,10 @@ The system architecture shall be considered sufficiently demonstrated for the MV
 
 ## MVP API (13 December 2026)
 
-`backend/scopepilot/api.py` (ADR-062, ADR-074): `GET /health`, `POST /runs` (transcript or audio; returns `run_id`), `GET /runs/{id}` (steps and results, internal view), `GET /runs/{id}/proposal` (customer view only), `POST /runs/{id}/approval` and `POST /runs/{id}/contract`. It calls the same chain and approval functions as the scripts.
+`backend/scopepilot/api.py` (ADR-062, ADR-074): `GET /health`, `POST /runs` (transcript or audio; returns `run_id`), `GET /runs/{id}` (steps, results and the transcript, internal view), `GET /runs/{id}/proposal` (customer view only), `POST /runs/{id}/retry` (a new run; optional `transcript` replaces the original, ADR-078), `POST /runs/{id}/approval` and `POST /runs/{id}/contract`. It calls the same chain and approval functions as the scripts.
 
 ## MVP frontend (13 December 2026)
 
 `frontend/` (ADR-075) has three pages: new run, run status with summaries and a margin badge, and proposal review with approval and contract draft.
 
-The New run page records (with a consent box), uploads or pastes the meeting. Audio goes to `POST /transcriptions`, which returns text for the owner to correct before the run; the recording is not kept.
+The New run page has three steps (ADR-078): Prepare (customer, project, market, start date and the interview guide in English or Norwegian), Meeting (record with a consent box, upload or paste, with the guide beside it) and Check and start. Audio goes to `POST /transcriptions`, which returns text for the owner to correct before the run; the recording is not kept.
