@@ -99,7 +99,7 @@ export default function RunDetail() {
       {(run.status === "failed" || run.status === "blocked") && (
         <div className="space-y-2">
           {run.error && <ErrorNote>{run.error}</ErrorNote>}
-          {run.result?.blocking_reasons?.map((reason) => <ErrorNote key={reason}>{reason}</ErrorNote>)}
+          {run.result?.blocking_reasons?.map((reason, i) => <ErrorNote key={`${reason}-${i}`}>{reason}</ErrorNote>)}
           <button onClick={retry}>Run again with the same input</button>
         </div>
       )}
