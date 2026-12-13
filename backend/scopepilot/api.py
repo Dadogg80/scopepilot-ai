@@ -1,6 +1,6 @@
 """API on top of the chain and the approval step (ADR-062, ADR-068).
 
-State is files under runs/ (ADR-055). Every route except /health needs the
+State is files under runs/ (ADR-055), or under RUNS_DIR (ADR-080). Every route except /health needs the
 header X-API-Key, which must match SCOPEPILOT_API_KEY. If the key is not set,
 every protected route refuses the request (fail closed). Requests for other
 hosts (ALLOWED_HOSTS) or from other web origins (ALLOWED_ORIGINS) are refused.
@@ -39,7 +39,8 @@ from .orchestrator import run_chain
 from .pricing_tool import MARKETS
 from .transcription import as_text, transcribe
 
-RUNS = Path(__file__).resolve().parents[2] / "runs"
+# RUNS_DIR points at a mounted volume (Azure Files) in Container Apps; locally it is runs/.
+RUNS = Path(os.environ.get("RUNS_DIR") or Path(__file__).resolve().parents[2] / "runs")
 
 
 def _list(value: str) -> list[str]:

@@ -15,7 +15,7 @@ COPY backend ./backend
 COPY templates ./templates
 COPY ScopePilot_documentation_v04/mockdata ./ScopePilot_documentation_v04/mockdata
 
-# Run state (files under runs/). Lost when the container restarts; see ADR-069.
+# Run state (files under runs/). In Azure an Azure Files share is mounted here (RUNS_DIR=/app/runs); see ADR-080.
 RUN mkdir -p /app/runs
 
 EXPOSE 8000

@@ -235,3 +235,8 @@ All documentation shall be in English. The whole V4 package has been translated,
 | `11-Security-og-GenAIOps.md` | `11-Security-and-GenAIOps.md` |
 
 Unchanged: `01-PRD.md`, the agent file names, the folder name `ScopePilot_documentation_v04/` (the backend reads `mockdata/` from this path) and the JSON keys and role values in `mockdata/`. The mock data text values (names of components, notes) have been translated. In `09` the two open points that had been resolved earlier (pricing and reuse policy, and the connection between Next.js and Python/Foundry) have been moved to a note instead of the open list. In `agents/Financial.md` the MVP status now describes the current pricing model.
+
+## Backend in Azure Container Apps (13 December 2026)
+
+- The API runs as a Docker image in Azure Container Apps (ADR-080). This changes the status of ADR-049 and ADR-055 (Container Apps was deferred).
+- `runs/` is stored on an Azure Files share mounted at `/app/runs`, so runs and approvals survive restarts and new revisions. `RUNS_DIR` sets the path (default: `runs/` in the repository). Secrets and settings are held in Azure only.

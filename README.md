@@ -1,6 +1,6 @@
 # ScopePilot AI
 
-An MVP that runs locally. Plan: `ScopePilot_documentation_v04/docs/07-Development-Plan.md`.
+An MVP. It runs locally, and the backend also runs in Azure Container Apps (ADR-080), with `runs/` on an Azure Files share. Plan: `ScopePilot_documentation_v04/docs/07-Development-Plan.md`.
 
 | Folder | Contents |
 | --- | --- |

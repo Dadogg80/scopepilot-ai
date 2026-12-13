@@ -742,6 +742,8 @@ The system architecture shall be considered sufficiently demonstrated for the MV
 
 `backend/scopepilot/api.py` (ADR-062, ADR-074): `GET /health`, `POST /runs` (transcript or audio; returns `run_id`), `GET /runs/{id}` (steps, results and the transcript, internal view), `GET /runs/{id}/proposal` (customer view only), `POST /runs/{id}/retry` (a new run; optional `transcript` replaces the original, ADR-078), `POST /runs/{id}/approval` and `POST /runs/{id}/contract`. It calls the same chain and approval functions as the scripts.
 
+**Hosting (ADR-080).** The API runs in Azure Container Apps from the `Dockerfile`. `runs/` is an Azure Files share mounted at `/app/runs` (`RUNS_DIR`), so state survives restarts. It runs as one replica at most. Secrets are Container App secrets, never in the image or the repository.
+
 ## MVP frontend (13 December 2026)
 
 `frontend/` (ADR-075) has three pages: new run, run status with summaries and a margin badge, and proposal review with approval and contract draft. The dashboard (home) shows what needs the owner (proposals to review and stopped runs), the pipeline from started runs to approved proposals, and margin health.
