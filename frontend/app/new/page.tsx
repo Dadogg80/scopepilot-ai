@@ -1,12 +1,14 @@
 "use client";
 
 import { useRouter } from "next/navigation";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { DiscoveryGuide } from "@/components/discovery-guide";
+import { useSettings } from "@/components/settings-context";
 import { Recorder } from "@/components/recorder";
 import { Stepper } from "@/components/stepper";
 import { api } from "@/lib/api";
 import type { Lang } from "@/lib/discovery";
+import type { Market } from "@/lib/settings";
 import { toWav } from "@/lib/wav";
 
 const FLOW = ["Meeting", "Scope", "Architecture", "Estimate", "Plan", "Price", "Quality check", "Proposal"];
@@ -24,12 +26,32 @@ type Source = (typeof SOURCES)[number]["id"];
 
 export default function NewRun() {
   const router = useRouter();
+  const { preferences } = useSettings();
   const [step, setStep] = useState(0);
   const [customer, setCustomer] = useState("");
   const [project, setProject] = useState("");
-  const [market, setMarket] = useState<keyof typeof MARKETS>("ES-IT");
+  // Defaults follow the saved settings until the user picks a value here. A manual choice is kept.
+  const [market, setMarket] = useState<Market>(preferences.market);
+  const [marketEdited, setMarketEdited] = useState(false);
   const [startDate, setStartDate] = useState("");
-  const [lang, setLang] = useState<Lang>("en");
+  const [lang, setLang] = useState<Lang>(preferences.language);
+  const [langEdited, setLangEdited] = useState(false);
+
+  useEffect(() => {
+    if (!marketEdited) setMarket(preferences.market);
+  }, [preferences.market, marketEdited]);
+  useEffect(() => {
+    if (!langEdited) setLang(preferences.language);
+  }, [preferences.language, langEdited]);
+
+  const chooseMarket = (value: Market) => {
+    setMarket(value);
+    setMarketEdited(true);
+  };
+  const chooseLang = (value: Lang) => {
+    setLang(value);
+    setLangEdited(true);
+  };
   const [asked, setAsked] = useState<string[]>([]);
   const [source, setSource] = useState<Source>("record");
   const [transcript, setTranscript] = useState("");
@@ -39,7 +61,7 @@ export default function NewRun() {
 
   const toggle = (id: string) => setAsked((old) => (old.includes(id) ? old.filter((x) => x !== id) : [...old, id]));
   const words = transcript.trim() ? transcript.trim().split(/\s+/).length : 0;
-  const guide = { lang, onLang: setLang, asked, onToggle: toggle };
+  const guide = { lang, onLang: chooseLang, asked, onToggle: toggle };
 
   async function transcribe(audio: Blob, name: string) {
     setTranscribing(true);
@@ -113,7 +135,7 @@ export default function NewRun() {
                 <span className="help">A short title the customer recognises.</span>
               </label>
               <label>Market
-                <select className="mt-1 w-full" value={market} onChange={(e) => setMarket(e.target.value as keyof typeof MARKETS)}>
+                <select className="mt-1 w-full" value={market} onChange={(e) => chooseMarket(e.target.value as Market)}>
                   {Object.entries(MARKETS).map(([id, label]) => <option key={id} value={id}>{label}</option>)}
                 </select>
                 <span className="help">Chooses the rate card used for the price.</span>

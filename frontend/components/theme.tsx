@@ -1,27 +1,34 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useSettings } from "@/components/settings-context";
+import { THEME_SCRIPT } from "@/lib/settings";
 
-export function ThemeToggle() {
-  const [dark, setDark] = useState(false);
-
-  useEffect(() => {
-    let saved: string | null = null;
-    try { saved = localStorage.getItem("theme"); } catch {}
-    setDark(saved ? saved === "dark" : !!window.matchMedia?.("(prefers-color-scheme: dark)").matches);
-  }, []);
-  useEffect(() => {
-    document.documentElement.classList.toggle("dark", dark);
-  }, [dark]);
-
-  function toggle() {
-    try { localStorage.setItem("theme", dark ? "light" : "dark"); } catch {}
-    setDark(!dark);
-  }
-
+/**
+ * Pre-paint theme script in <head>. The server HTML keeps an executable type, so it runs during parsing.
+ * On the client the type becomes text/plain (a data block). React then does not warn about a script tag
+ * rendered by a component, and the script is not run again. Pattern: Next.js "Preventing flash" guide.
+ */
+export function ThemeScript() {
   return (
-    <button type="button" aria-pressed={dark} onClick={toggle} className="!bg-white/10 text-sm">
-      {dark ? "Light mode" : "Dark mode"}
+    <script
+      type={typeof window === "undefined" ? "text/javascript" : "text/plain"}
+      suppressHydrationWarning
+      dangerouslySetInnerHTML={{ __html: THEME_SCRIPT }}
+    />
+  );
+}
+
+/** Flips between light and dark. Choosing "dark" or "light" here is a deliberate preference, not "system". */
+export function ThemeToggle() {
+  const { resolvedDark, updatePreferences } = useSettings();
+  return (
+    <button
+      type="button"
+      aria-pressed={resolvedDark}
+      onClick={() => updatePreferences({ theme: resolvedDark ? "light" : "dark" })}
+      className="!bg-white/10 min-h-11 text-sm focus-visible:outline-glow"
+    >
+      {resolvedDark ? "Light mode" : "Dark mode"}
     </button>
   );
 }

@@ -264,3 +264,9 @@ Unchanged: `01-PRD.md`, the agent file names, the folder name `ScopePilot_docume
 - Preserved system-assigned Managed Identity, `RUNS_DIR=/app/runs`, and the Azure Files mount. The temporary-file probe passed; two existing runs and the awaiting-approval proposal remained accessible and unapproved.
 - Direct `/health` and Vercel-proxy diagnostics GET/deep POST returned HTTP 200. Foreign Origin and invalid API key were rejected (403/401); immediate deep retry was rate-limited (429, `Retry-After`). Anonymous Vercel access continued to redirect to SSO (302).
 - Latest diagnostic snapshot overall was `unknown`: Foundry project access, Managed Identity, Speech reachability and Azure Files were healthy; required-agent/model check was unknown due first-page truncation; ACA/ACR/Docker metadata and exporter ingestion remained unknown in the app-level checks; PostgreSQL remains planned. A separate read-only App Insights query observed 11 requests in the preceding 30 minutes.
+
+## Task 03 — Settings and system status (13 December 2026)
+
+- Added a Settings experience and sidebar health indicator using the existing authenticated diagnostics proxy. Automatic refresh uses lightweight diagnostics; deep checks remain manual and subject to the backend's process-local limit.
+- Added browser-local appearance and meeting preferences, service status and verification details, planned integrations, and sanitized session diagnostics. Unverified inventory and deployment information is not presented as live fact.
+- Updated the diagnostics contract, security guidance and UI regression scenarios. This frontend change has not been deployed.

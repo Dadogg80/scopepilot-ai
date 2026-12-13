@@ -93,6 +93,17 @@ System health and diagnostics tests (Task 02):
 
 Task02B execution (13 December 2026): backend suite 154 passed, 1 deselected; frontend suite 30 passed; frontend typecheck and production build passed. The Linux/AMD64 image built from commit `6db1ff6` passed a container `/health` smoke test and was deployed as ACA revision `ca-scopepilot-api--0000006`. Direct `/health`, Vercel-proxy diagnostics GET/POST, invalid API-key rejection (401), foreign-origin rejection (403), and deep-check rate limiting (429 with `Retry-After`) were verified. A normal unauthenticated Vercel request still redirected to SSO (302). The first-page agent-list check remained `unknown` (`agent_list_truncated`); overall diagnostics therefore remained `unknown`.
 
+Settings UI regression scenarios:
+
+| Scenario | Expected result |
+| --- | --- |
+| Theme, meeting language and market preferences | The selected theme and new-meeting defaults change; an in-progress meeting remains editable |
+| Automatic refresh | Only lightweight GET requests are made, never automatic deep checks |
+| Stale or unavailable diagnostics | Last-known data is clearly distinguished and cannot appear currently healthy |
+| Concurrent and rate-limited deep checks | HTTP 409 is explained; HTTP 429 honours `Retry-After` |
+| Diagnostic export | Only sanitized diagnostics and session events are included; no credentials, customer data or raw provider errors |
+| Responsive and accessible UI | Review desktop, mobile, light, dark, keyboard access and error states |
+
 ## 4. GenAIOps and observability
 
 The solution shall support tracing of agent runs, tool calls and dependencies.
