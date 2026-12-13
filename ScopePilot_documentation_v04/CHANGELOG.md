@@ -1,12 +1,18 @@
 # Changelog V3 → V4
 
-## Task 05 — Clarification lifecycle and convergence (local; not deployed)
+## Task 06A — Backend production deployment (blocked; not deployed)
+
+**Pre-deployment check (14 December 2026):** Local `main` matches GitHub `main` at commit `1e49d8e7f648433ed8a409c5860c9c9cb5e87c09`; Task 04 and Task 05 files are present. The backend suite passed (237 passed, 1 deselected). Docker Buildx is available and advertises `linux/amd64`; no image was built or pushed.
+
+**Blocking safety gate:** The existing ACA revision `ca-scopepilot-api--0000006` is Healthy with 100% traffic and uses image `scopepilotacr.azurecr.io/scopepilot-api:task02b-6db1ff6`. Its run volume is Azure Files mounted at `/app/runs` with `nobrl`; the app retains its system-assigned identity, single-revision mode, and 0–1 replica limit. The backend uses `fcntl.flock`, while the active V4 test plan records shared Azure Files locking as unverified. The current replica count is zero, so no direct shared-mount lock verification was performed. The deployment gate remains unresolved; no image build, ACR push, ACA deployment, health/proxy check, or production-record inspection was performed. No production data, approvals, Foundry configuration, or runtime models were changed.
+
+## Task 05 — Clarification lifecycle and convergence (committed to main; not deployed)
 
 - Added lineage-persistent clarification records, structured answer/reopening requests, provenance and lifecycle history in the existing JSON run store.
 - Added structured revision context, conservative question reconciliation, progress/stall metrics and dependency-fingerprint reuse of unaffected agent outputs.
 - Added owner-facing clarification history, priority/materiality, batched answers, answer-completeness confirmation, reasoned deferral/reopening, assumptions and stalled-round escalation.
 - Updated active V4 architecture, agent architecture/instruction specifications, data model, workflow, API contract, test plan and decision log. Foundry portal configuration, runtime models, production data and infrastructure were not changed.
-- Verification results and remaining deployment gates are recorded in `docs/08-Test-and-Quality-Plan.md` after local checks complete.
+- Verification results, the synchronized main commit, and the remaining Azure Files deployment gate are recorded in `docs/08-Test-and-Quality-Plan.md`.
 
 12 December 2026. V3 (6 documents, English) has been merged with the V4 basis for changes (Norwegian). V4 applies where the two disagree. V1 and V2 have not been used. V3 is archived in `../archive/ScopePilot_documentation_v03/`.
 

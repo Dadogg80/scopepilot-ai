@@ -132,9 +132,9 @@ Documentation changes shall be part of the same version control as the associate
 
 | ID | Decision | Status |
 | --- | --- | --- |
-| ADR-083 | Persist structured clarification history per explicit run lineage, send it as revision context, deduplicate conservatively, detect stalled progress, and reuse only outputs with unchanged dependencies | Implemented locally; pending owner review; not deployed |
+| ADR-083 | Persist structured clarification history per explicit run lineage, send it as revision context, deduplicate conservatively, detect stalled progress, and reuse only outputs with unchanged dependencies | Implemented and committed to GitHub main; not deployed |
 
-**Status:** Implemented locally; pending owner review; not deployed.
+**Status:** Implemented and committed to GitHub main; not deployed.
 
 **Context:** Task 04 lineage preserved run ancestry, but retries passed answers as unstructured transcript text. Per-run agent question IDs changed, Scope & Requirements repeated estimation checklist questions, and prior answers/decisions were not a structured input to subsequent agent calls.
 
@@ -144,4 +144,6 @@ Use deterministic agent-input fingerprints to reuse only outputs whose dependenc
 
 **Alternatives rejected:** Append answers to the transcript (loses source fidelity and makes completeness ambiguous); treat omission as resolution (silently loses legitimate risk); fuzzy-merge every similar question (can suppress distinct requirements); impose an arbitrary retry cap or auto-approve (can accept an unsafe/incomplete proposal); introduce PostgreSQL, a new Azure resource, or runtime model changes (not justified for this task).
 
-**Boundary:** Code and tracked V4 documentation are local and uncommitted. Deployed Foundry instructions/schemas and production data were not changed. The tracked agent-instruction addenda are proposals pending owner authorization before any Foundry synchronization.
+**Boundary:** The Task 05 implementation and documentation are committed to GitHub main but remain undeployed. Deployed Foundry instructions/schemas and production data were not changed. The tracked agent-instruction addenda are proposals pending owner authorization before any Foundry synchronization.
+
+**Task 06A pre-deployment update (14 December 2026; deployment blocked):** Local `main` and GitHub `main` match at `1e49d8e7f648433ed8a409c5860c9c9cb5e87c09`. Read-only ACA inspection found `ca-scopepilot-api--0000006` Healthy with 100% traffic on `task02b-6db1ff6`, a system-assigned identity, single-revision mode, a 0–1 replica limit, and the Azure Files `runs` volume mounted at `/app/runs` with `nobrl`. Because the backend relies on `fcntl.flock` and shared Azure Files locking remains an explicit unresolved deployment gate, no image was built or pushed and no deployment was attempted. The current replica count was zero; no direct lock probe, production-record inspection, health check, or Vercel proxy check was performed. This does not change ADR-080's existing architecture or authorize changes to production data, approvals, or Foundry configuration.

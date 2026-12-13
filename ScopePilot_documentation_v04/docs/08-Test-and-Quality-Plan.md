@@ -127,7 +127,7 @@ Task 04 acceptance scenarios (expected behavior; execution status is not asserte
 | Structured transcript-location candidates (04B) | For a blocked proposal, only generated-proposal `forbidden wording: {repr(phrase)}` findings whose exact phrase also occurs in the stored input transcript produce a `proposal_wording_match` candidate. Include all exact transcript occurrences as 0-based half-open JavaScript UTF-16 offsets; group duplicate validator phrases. Other blocker types and unmatched phrases have no structured location. Similar wording is not an exact match, and a match is not proof of causation |
 | Advisory file locks and recovery | Cross-process local `fcntl.flock` tests pass and protect lineage/idempotency operations. Shared Azure Files locking remains unverified and is a deployment QA gate, not a cross-replica guarantee |
 
-Task 04 validation: repository-standard `.venv/bin/python -m pytest -q` passed (180 passed, 1 deselected; the default run excludes the live LLM test). Backend compileall passed. The frontend suite passed (16 files, 152 tests), and frontend typecheck passed. `git diff --check` passed. These changes remain local/uncommitted and are not deployed. Shared Azure Files lock semantics remain unverified and are a deployment QA gate.
+Task 04 validation: repository-standard `.venv/bin/python -m pytest -q` passed (180 passed, 1 deselected; the default run excludes the live LLM test). Backend compileall passed. The frontend suite passed (16 files, 152 tests), and frontend typecheck passed. `git diff --check` passed. The changes are included in the synchronized main commit recorded in the Task 06A assessment below. Shared Azure Files lock semantics remain unverified and are a deployment QA gate.
 
 ## 4. GenAIOps and observability
 
@@ -184,4 +184,18 @@ These are deterministic synthetic tests with mocked agent responses; they do not
 
 Implementation tests live in `backend/tests/test_clarifications.py`, `backend/tests/test_api.py`, `backend/tests/test_telemetry.py`, `frontend/components/open-questions.test.tsx`, and `frontend/lib/api.test.ts`. Final execution counts and build results are recorded below after local validation. No live Foundry evaluation is authorized by this task.
 
-**Task 05 local validation:** `.venv/bin/python -m pytest -q` — 237 passed, 1 deselected; after the final API input-validation guard, `backend/tests/test_api.py` — 31 passed; `cd frontend && npm test` — 17 files, 158 tests passed; `npm run typecheck` passed; `npm run build` passed; `git diff --check` passed. No live Foundry call/evaluation was run. Changes remain local and uncommitted; deployed Foundry instructions, production data and infrastructure were not changed.
+**Task 05 validation:** `.venv/bin/python -m pytest -q` — 237 passed, 1 deselected; after the final API input-validation guard, `backend/tests/test_api.py` — 31 passed; `cd frontend && npm test` — 17 files, 158 tests passed; `npm run typecheck` passed; `npm run build` passed; `git diff --check` passed. No live Foundry call/evaluation was run. The changes are included in GitHub `main` at `1e49d8e7f648433ed8a409c5860c9c9cb5e87c09`; they have not been deployed. Deployed Foundry instructions, production data and infrastructure were not changed.
+
+## 9. Task 06A backend deployment preflight
+
+| Check | Result |
+| --- | --- |
+| Source synchronization | Local `main`, `origin/main`, and GitHub `main` match at `1e49d8e7f648433ed8a409c5860c9c9cb5e87c09`; Task 04 and Task 05 implementation and documentation are present |
+| Backend tests | `.venv/bin/python -m pytest -q`: 237 passed, 1 deselected |
+| Docker build readiness | Docker Buildx is available and advertises `linux/amd64`; the image build was not attempted because the deployment safety gate did not pass |
+| Existing ACA configuration | Read-only inspection found revision `ca-scopepilot-api--0000006` Healthy with 100% traffic, image `scopepilotacr.azurecr.io/scopepilot-api:task02b-6db1ff6`, system-assigned identity, single-revision mode, and a 0–1 replica limit |
+| Shared-file locking | **Blocked / unverified.** ACA reports an Azure Files mount at `/app/runs` with `nobrl`; backend lineage and approval coordination use `fcntl.flock`. The current replica count is zero, and no direct shared-mount lock probe was performed. Local cross-process tests do not establish Azure Files lock behavior |
+| ACR and deployment | No image was built or pushed; no ACA deployment or traffic change was made |
+| Live service and data checks | Health, Vercel proxy, diagnostics, persisted records, and rollback availability were not rechecked for this task; no production records were read or modified |
+
+**Outcome:** Stop before image build, ACR push, or ACA deployment until shared Azure Files locking safety is verified or an owner-approved data-integrity-safe deployment approach resolves the existing gate. No production approval records, Foundry instructions, runtime models, or infrastructure settings were changed.
