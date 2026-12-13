@@ -1,7 +1,7 @@
 import pytest
 
 from scopepilot import orchestrator
-from scopepilot.guards import apply_adr_066
+from scopepilot.guards import apply_adr_066, normalise_counts, normalise_plan
 
 
 def blocked(*reasons, question=None, priority="must"):
@@ -54,3 +54,34 @@ def test_chain_continues_after_an_override(monkeypatch, four_steps):
     assert result["guard_overrides"] == ["Missing budget information."]
     assert "solution_architecture" in result
 
+
+
+def test_entities_and_capability_kinds_are_counted_once():
+    def capability(name, size, fr, kind="notification"):
+        return {"name": name, "kind": kind, "size": size, "requirement_ids": [fr]}
+
+    counts, notes = normalise_counts(
+        {
+            "backend_core": {"entity_count": 3, "entities": ["Member", "member ", "Class"]},
+            "backend_capabilities": [
+                capability("Mail", "small", "FR-1"),
+                capability("Payment", "small", "FR-3", "integration"),
+                capability("Sync", "large", "FR-2"),
+                capability("Calendar", "small", "FR-4", "integration"),
+            ],
+        }
+    )
+
+    assert counts["backend_core"]["entity_count"] == 2
+    kept = {item["name"]: item["requirement_ids"] for item in counts["backend_capabilities"]}
+    assert kept == {"Sync": ["FR-1", "FR-2"], "Payment": ["FR-3"], "Calendar": ["FR-4"]}
+    assert len(notes) == 2
+
+
+def test_weekends_are_moved_and_hours_recomputed():
+    work = {"task_id": "T-1", "person_id": "md-01", "hours": 8, "start_date": "2027-01-30", "end_date": "2027-02-07"}
+    plan, notes = normalise_plan({"assignments": [work, {**work, "task_id": "T-2"}], "hours_per_person": []})
+
+    assert (plan["assignments"][0]["start_date"], plan["assignments"][0]["end_date"]) == ("2027-02-01", "2027-02-05")
+    assert [(r["person_id"], r["hours"]) for r in plan["hours_per_person"]] == [("md-01", 16)]
+    assert len(notes) == 3

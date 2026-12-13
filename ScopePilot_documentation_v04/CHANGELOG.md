@@ -186,6 +186,10 @@ Agreed with the owner and incorporated in `02`–`09`, the agent files and `mock
 
 - The contract has its own page: customer registration number and address, a confirmation, download, print to PDF and a way back to the dashboard. Maintainer comments are no longer shown in the draft.
 
+## Steadier counts and plans (13 December)
+
+- Code counts each entity once, keeps one business-rules and one notification capability (integrations and other kinds stay separate), moves weekend dates to weekdays and recomputes hours per person before the plan is checked. Estimation v14 and Resource Planning v7 are mirrored.
+
 ## Hours from counts, cost per market (13 December)
 
 - `estimation-agent` version 12 returns counts; `sizing.py` computes hours (ADR-076). The UI merge guard is gone.

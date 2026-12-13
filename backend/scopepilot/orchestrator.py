@@ -10,7 +10,7 @@ from uuid import uuid4
 
 from . import mockdata, telemetry
 from .agents.foundry_client import AgentError, call_agent, setting
-from .guards import apply_adr_066, apply_financial_flags, apply_risk_blocking
+from .guards import apply_adr_066, apply_financial_flags, apply_risk_blocking, normalise_counts, normalise_plan
 from .plan_checks import check_plan
 from .sizing import size_estimate
 from .proposal import AGENT_FIELDS, build_dto, check_draft
@@ -75,6 +75,8 @@ def _run_steps(transcript: str, market: str, start_date: date) -> dict:
     )
     # The agent only counts. The hours are computed here.
     with telemetry.span("estimate.size") as sizing:
+        counts, notes = normalise_counts(counts)
+        result["guard_overrides"] = result["guard_overrides"] + notes
         estimate = size_estimate(counts, library)
         sizing.set_attribute("estimate.new_build_hours", estimate["totals"]["new_build_hours"])
         sizing.set_attribute("estimate.reuse_hours", estimate["totals"]["reuse_hours"])
@@ -159,6 +161,8 @@ def _plan(agent_name: str, estimate: dict, start_date: date, result: dict) -> di
     team = mockdata.team_availability()
     plan = call_agent(agent_name, {"start_date": start_date.isoformat(), "estimate": estimate, "team": team})
     with telemetry.span("resource_plan.check") as check:
+        plan, notes = normalise_plan(plan)
+        result["guard_overrides"] = result["guard_overrides"] + notes
         problems = check_plan(plan, estimate, team, start_date)
         check.set_attribute("resource_plan.problems", len(problems))
     result["resource_plan"] = plan
