@@ -31,7 +31,7 @@ from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel
 
-from . import approvals, progress, telemetry
+from . import approvals, diagnostics, progress, telemetry
 from .agents.foundry_client import describe_error
 from .config import setting
 from .contract import create_contract
@@ -167,6 +167,25 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=HOSTS)
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
+
+
+@app.get("/diagnostics")
+def get_diagnostics() -> dict:
+    """Local checks only, cached for 30 seconds. Remote dependencies show unknown until a deep check."""
+    return diagnostics.service.report(RUNS)
+
+
+@app.post("/diagnostics/deep")
+def run_deep_diagnostics() -> dict:
+    """Fixed, bounded, read-only checks. No input, no LLM or transcription calls. One at a time, 60 s apart."""
+    try:
+        return diagnostics.service.deep(RUNS)
+    except diagnostics.DiagnosticsBusy:
+        raise HTTPException(409, "A deep check is already running.") from None
+    except diagnostics.DiagnosticsRateLimited as limited:
+        raise HTTPException(
+            429, "Wait before starting another deep check.", headers={"Retry-After": str(limited.retry_after)}
+        ) from None
 
 
 @app.post("/runs", status_code=202)

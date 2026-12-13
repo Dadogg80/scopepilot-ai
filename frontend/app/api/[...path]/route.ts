@@ -1,6 +1,7 @@
 import fs from "node:fs/promises";
 import { resolve } from "node:path";
 import { parseEnv } from "node:util";
+import { observeFrontend } from "../../../lib/diagnostics";
 
 export const runtime = "nodejs";
 
@@ -15,8 +16,10 @@ async function apiKey() {
   }
 }
 
-const readRoutes = /^\/runs(?:\/[\da-f-]{36}(?:\/proposal)?)?$/i;
-const writeRoutes = /^\/(?:transcriptions|runs(?:\/[\da-f-]{36}\/(?:retry|approval|contract))?)$/i;
+// Exact paths only: a diagnostics check is never chosen by the caller, so there are no IDs here.
+const readRoutes = /^\/(?:runs(?:\/[\da-f-]{36}(?:\/proposal)?)?|diagnostics)$/i;
+const writeRoutes = /^\/(?:transcriptions|runs(?:\/[\da-f-]{36}\/(?:retry|approval|contract))?|diagnostics\/deep)$/i;
+const diagnosticsRoutes = new Set(["/diagnostics", "/diagnostics/deep"]);
 const localOrigins = ["http://localhost:3000", "http://127.0.0.1:3000"];
 
 function error(status: number, detail: string) {
@@ -93,10 +96,19 @@ async function proxy(request: Request) {
     };
     const result = await fetch(new URL(path, target), options);
     if (result.status === 401) return error(401, "ScopePilot rejected the server API key. Check SCOPEPILOT_API_KEY.");
-    return new Response(result.body, {
-      status: result.status,
-      headers: { "Cache-Control": "no-store", "Content-Type": "application/json" },
-    });
+    const replyHeaders: Record<string, string> = { "Cache-Control": "no-store", "Content-Type": "application/json" };
+    const retryAfter = result.headers.get("retry-after");
+    if (retryAfter) replyHeaders["Retry-After"] = retryAfter;
+    if (diagnosticsRoutes.has(path) && result.ok) {
+      // This request passed through the frontend runtime, so the frontend record may say so.
+      const text = await result.text();
+      try {
+        return Response.json(observeFrontend(JSON.parse(text), new Date()), { status: result.status, headers: replyHeaders });
+      } catch {
+        return error(502, "ScopePilot returned an unreadable diagnostics reply.");
+      }
+    }
+    return new Response(result.body, { status: result.status, headers: replyHeaders });
   } catch {
     return error(502, "Cannot reach the ScopePilot API. Check the backend and SCOPEPILOT_API_URL.");
   }

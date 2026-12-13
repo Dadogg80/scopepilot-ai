@@ -77,3 +77,46 @@ Proposal Agent and its tools (`get_approved_scope`, `get_financial_calculation` 
 ## 7. EmailService (approved)
 
 All email sending goes through an internal `EmailService` interface behind the approval check. Sending uses idempotency keys to prevent double sending. Incoming email is received via webhook and linked to customer, project and scope. Test sendings go only to controlled test addresses.
+
+## 8. System health diagnostics API
+
+The lightweight liveness endpoint remains public and unchanged:
+
+| Method | Path | Authentication | Purpose |
+| --- | --- | --- | --- |
+| `GET` | `/health` | None | Process liveness only; returns `{"status":"ok"}` |
+| `GET` | `/diagnostics` | `X-API-Key` | Return the routine cached diagnostics snapshot |
+| `POST` | `/diagnostics/deep` | `X-API-Key` | Manually refresh bounded, read-only dependency checks; request has no user-controlled target |
+
+The Next.js proxy exposes the diagnostic paths through its existing exact-origin and `X-ScopePilot-Client: web` checks, injecting the API key only server-side. Responses use `Cache-Control: no-store`. The API returns HTTP errors for authentication or transport failures; an individual unhealthy dependency is represented in the response rather than by a success-shaped fallback.
+
+```json
+{
+  "generated_at": "2026-12-13T20:00:00+00:00",
+  "overall_status": "unknown",
+  "checks": [
+    {
+      "id": "azure_container_apps",
+      "status": "unknown",
+      "checked_at": null,
+      "latency_ms": null,
+      "description": "Control-plane state is not verified by this runtime.",
+      "verification_method": "No Azure management-plane query is performed.",
+      "stale": false
+    },
+    {
+      "id": "postgresql",
+      "status": "planned",
+      "checked_at": null,
+      "latency_ms": null,
+      "description": "PostgreSQL is deferred.",
+      "verification_method": "Not applicable until PostgreSQL is introduced.",
+      "stale": false
+    }
+  ]
+}
+```
+
+`status` is exactly one of `healthy`, `degraded`, `unhealthy`, `unknown` or `planned`. Overall aggregation ignores `planned` and applies the precedence `unhealthy` > `degraded` > `unknown` > `healthy`. `generated_at` is an ISO-8601 timestamp; each check's `checked_at` and `latency_ms` are null when no live verification has occurred. Stale cached data is explicitly flagged. Descriptions and verification methods are sanitized and must not contain credentials, raw exception messages, endpoint URLs or sensitive identifiers.
+
+The response contains independent records for frontend/Vercel request handling, FastAPI, Container Apps, ACR, Docker/image metadata, managed identity, Foundry, required Foundry agents/model deployment, Azure AI Speech, Application Insights, Azure Files and PostgreSQL. `healthy` means only that the documented verification method succeeded; it does not assert an unqueried management-plane state, deployment readiness or telemetry ingestion.

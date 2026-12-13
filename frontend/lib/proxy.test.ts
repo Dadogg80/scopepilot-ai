@@ -106,6 +106,72 @@ test("keeps HTTPS mandatory for remote backends", async () => {
   expect(upstream).not.toHaveBeenCalled();
 });
 
+const report = {
+  generated_at: "2026-12-13T11:59:00.000Z",
+  overall_status: "unknown",
+  checks: [
+    { id: "frontend_vercel", status: "unknown", checked_at: null, latency_ms: null, description: "x", verification_method: "not_observable_from_api", stale: false },
+    { id: "fastapi_backend", status: "healthy", checked_at: "2026-12-13T11:59:00.000Z", latency_ms: 0, description: "x", verification_method: "in_process_response", stale: false },
+  ],
+};
+
+test("exact diagnostics paths are forwarded with the key on the server only", async () => {
+  upstream.mockResolvedValueOnce(Response.json(report, { status: 200 }));
+  const response = await GET(new Request("http://localhost:3000/api/diagnostics", { headers: browser }));
+
+  expect(String(upstream.mock.calls[0][0])).toBe("http://127.0.0.1:8000/diagnostics");
+  expect(new Headers(upstream.mock.calls[0][1]?.headers).get("x-api-key")).toBe("test-only");
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  const text = await response.text();
+  expect(text).not.toContain("test-only");
+  // The proxy handled this request, so only the frontend record may change.
+  const body = JSON.parse(text);
+  expect(body.checks[0]).toMatchObject({ id: "frontend_vercel", status: "healthy", verification_method: "proxy_request_observed" });
+  expect(body.checks[1].status).toBe("healthy");
+  expect(body.overall_status).toBe("healthy");
+});
+
+test("the deep check is a POST without input and forwards only that path", async () => {
+  upstream.mockResolvedValueOnce(Response.json(report, { status: 200 }));
+  const response = await POST(new Request("http://localhost:3000/api/diagnostics/deep", {
+    method: "POST", headers: browser,
+  }));
+
+  expect(String(upstream.mock.calls[0][0])).toBe("http://127.0.0.1:8000/diagnostics/deep");
+  expect(upstream.mock.calls[0][1]?.method).toBe("POST");
+  expect(upstream.mock.calls[0][1]?.body).toBeUndefined();
+  expect(new Headers(upstream.mock.calls[0][1]?.headers).get("x-api-key")).toBe("test-only");
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.text()).not.toContain("test-only");
+});
+
+test("other diagnostics paths and methods never reach FastAPI", async () => {
+  const rejected = [
+    () => GET(new Request("http://localhost:3000/api/diagnostics/deep", { headers: browser })),
+    () => GET(new Request("http://localhost:3000/api/diagnostics/", { headers: browser })),
+    () => GET(new Request("http://localhost:3000/api/diagnostics/other", { headers: browser })),
+    () => POST(new Request("http://localhost:3000/api/diagnostics", { method: "POST", headers: browser })),
+    () => POST(new Request("http://localhost:3000/api/diagnostics/deep/x", { method: "POST", headers: browser })),
+  ];
+  for (const attempt of rejected) expect((await attempt()).status).toBe(404);
+  expect((await POST(new Request("http://localhost:3000/api/diagnostics/deep", {
+    method: "POST", headers: { host, origin: "https://example.org", "x-scopepilot-client": "web" },
+  }))).status).toBe(403);
+  expect(upstream).not.toHaveBeenCalled();
+});
+
+test("a rate limit or overlap from the backend keeps Retry-After and never shows the key", async () => {
+  upstream.mockResolvedValueOnce(Response.json({ detail: "wait" }, { status: 429, headers: { "Retry-After": "42" } }));
+  const response = await POST(new Request("http://localhost:3000/api/diagnostics/deep", {
+    method: "POST", headers: browser,
+  }));
+  expect(response.status).toBe(429);
+  expect(response.headers.get("retry-after")).toBe("42");
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(await response.text()).not.toContain("test-only");
+});
+
 test("distinguishes a missing key from a rejected key", async () => {
   const request = new Request("http://localhost:3000/api/runs", { headers: browser });
   upstream.mockResolvedValueOnce(Response.json({}, { status: 401 }));

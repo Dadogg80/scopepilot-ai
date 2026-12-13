@@ -37,3 +37,11 @@ The security requirements are defined in `02-System-Architecture.md` chapter 16 
 - **Customer-safe data contract:** Proposal Agent only receives the Public Proposal DTO built and validated in the backend (see `02-System-Architecture.md` chapter 16.2).
 - **Email:** Sending requires approval, uses idempotency keys and goes only to test addresses in MVP testing.
 - **Failed attempts:** Retries are bounded and idempotent. A rejected approval never performs the action.
+
+## 5. System health diagnostics
+
+- Keep `/health` public and limited to process liveness. All diagnostic endpoints use the existing API-key middleware; the frontend reaches them only through the exact-origin server-side proxy, which injects the key and never forwards it to browser code.
+- Diagnostics return fixed, sanitized descriptions and verification methods. Never serialize environment values, tokens, connection strings, URLs, raw provider errors, customer data or internal exception text.
+- Manual deep checks are bounded, rate-limited and read-only. They do not invoke Foundry inference, transcribe audio, query arbitrary caller-supplied endpoints, or accept user prompts.
+- Do not add Azure management-plane roles, Docker socket access or resources for monitoring. Report control-plane and ingestion health as `unknown` when the runtime cannot verify it. A dependency's failure must not be inferred from backend liveness or used to label unrelated dependencies as failed.
+- Cache results with an explicit stale indicator and deterministic aggregation. PostgreSQL remains `planned` and does not affect overall health.

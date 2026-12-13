@@ -248,3 +248,11 @@ Unchanged: `01-PRD.md`, the agent file names, the folder name `ScopePilot_docume
 - **Built, source-matched and deployed:** image `scopepilotacr.azurecr.io/scopepilot-api:git-1056ecb-task01b`, built from commit `1056ecb` as Linux/amd64, local image ID `sha256:a03f7a8233d58550a26bb38e12985e4112bc598c038b84b436a012312145a10b`, ACR digest `sha256:d0ea6fd530790ade54b9bc582b08ba788cc6d183e57db2681ecadbc259e8bf58`. All 30 tracked files copied by the Dockerfile matched commit contents by SHA-256. The previously deployed `19748e3` image has been replaced.
 - **Vercel:** `SCOPEPILOT_FRONTEND_ORIGINS` is saved in Production as the exact origin `https://scopepilot-ai-liart.vercel.app`. CLI `69.1.0` deployed the frontend successfully. An unauthenticated production request redirects to Vercel SSO; the authenticated CLI request was used for the scoped synthetic connectivity check.
 - **Remaining limitation:** an independent restart test was not performed. The synthetic proposal remains pending human approval.
+
+## System health and diagnostics (13 December 2026)
+
+- Added a separate authenticated diagnostics API while preserving the public `/health` liveness contract.
+- Added independent, cached routine checks and a manually triggered, bounded deep-diagnostics path with fixed status values, timestamps, latency, sanitized descriptions, deterministic aggregation and explicit stale-result reporting.
+- Added exact-path frontend proxy access for diagnostics, retaining server-only API-key injection and exact-origin checks.
+- Documented check limitations: ACA/ACR/Docker image metadata and App Insights ingestion are not inferred from FastAPI liveness; PostgreSQL remains planned; no model inference, new Azure resources, management-plane roles or Docker socket access.
+- Added API contract, security guidance and focused diagnostics test scenarios.

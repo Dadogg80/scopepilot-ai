@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from scopepilot import api, progress
+from scopepilot import api, diagnostics, progress
 
 from test_approvals import result as approval_result
 
@@ -135,3 +135,37 @@ def test_audio_is_transcribed_and_not_kept(client, monkeypatch):
 
     assert reply.json() == {"transcript": "[00:00] Speaker 1: Hello", "duration_ms": 900}
     assert not seen["path"].exists()
+
+
+class BusyService:
+    def __init__(self, error):
+        self.error = error
+
+    def report(self, runs):
+        return {"generated_at": "now", "overall_status": "unknown", "checks": []}
+
+    def deep(self, runs):
+        raise self.error
+
+
+def test_diagnostics_need_the_key_and_health_stays_public(client, monkeypatch):
+    anonymous = TestClient(api.app)
+    assert anonymous.get("/health").json() == {"status": "ok"}
+    assert anonymous.get("/diagnostics").status_code == 401
+    assert anonymous.post("/diagnostics/deep").status_code == 401
+    assert anonymous.get("/diagnostics", headers={"X-API-Key": "wrong"}).status_code == 401
+
+    monkeypatch.setattr(diagnostics, "service", BusyService(None))
+    assert client.get("/diagnostics").status_code == 200
+    assert client.get("/diagnostics/deep").status_code == 405  # only POST exists
+
+
+def test_deep_diagnostics_refuses_overlap_and_too_frequent_runs(client, monkeypatch):
+    monkeypatch.setattr(diagnostics, "service", BusyService(diagnostics.DiagnosticsBusy()))
+    busy = client.post("/diagnostics/deep")
+    assert busy.status_code == 409
+
+    monkeypatch.setattr(diagnostics, "service", BusyService(diagnostics.DiagnosticsRateLimited(42)))
+    limited = client.post("/diagnostics/deep")
+    assert limited.status_code == 429 and limited.headers["Retry-After"] == "42"
+    assert "secret" not in limited.text

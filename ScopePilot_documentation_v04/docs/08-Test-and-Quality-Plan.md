@@ -78,6 +78,19 @@ MVP tests (12 December 2026):
 
 T-025 to T-030 are carried over from the V3 tests T04–T09 and renumbered. V3 T01 corresponds to T-001, T02 corresponds to T-008 and T03 corresponds to T-010.
 
+System health and diagnostics tests (Task 02):
+
+| Test ID | Scenario | Expected result |
+| --- | --- | --- |
+| T-042 | Unauthenticated diagnostics request | `/diagnostics` and `/diagnostics/deep` are refused; `/health` remains public and unchanged |
+| T-043 | Dependency status aggregation | Fixed precedence is deterministic; `planned` does not lower overall status |
+| T-044 | Stale or timed-out check | Result is marked stale or unknown, never presented as freshly verified |
+| T-045 | Sensitive provider failure | Response contains only sanitized descriptions and no raw errors, URLs or secrets |
+| T-046 | Routine and manual diagnostics | Routine checks make no LLM calls; manual checks are bounded, read-only and rate-limited |
+| T-047 | Frontend proxy access | Only exact allow-listed diagnostic paths are proxied; the API key stays server-side |
+| T-048 | Azure Files verification | `healthy` requires an actual mounted share and a successful temporary read/write/delete check; local run storage is not reported as Azure Files |
+| T-049 | Unavailable management-plane checks | ACA, ACR, Docker/image metadata and App Insights ingestion remain `unknown` unless directly verified |
+
 ## 4. GenAIOps and observability
 
 The solution shall support tracing of agent runs, tool calls and dependencies.
