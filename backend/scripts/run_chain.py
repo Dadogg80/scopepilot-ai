@@ -73,6 +73,11 @@ def main() -> int:
             f"Price ({pricing['market']}): {pricing['total_price']} {pricing['currency']}, "
             f"margin {pricing['margin_percent']} % ({pricing['status']})"
         )
+    if review := result.get("risk_quality"):
+        findings = review.get("findings", [])
+        print(f"Risk & Quality: {review['status']}, {len(findings)} findings (internal)")
+        for finding in findings:
+            print(f"  {finding['severity']}: {finding['description']}")
     for reason in result["guard_overrides"]:
         print(f"  Guard override: {reason}")
     print(f"Saved to {path.relative_to(ROOT)}")

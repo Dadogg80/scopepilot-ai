@@ -130,6 +130,12 @@ Agreed with the owner and incorporated in `02`–`09`, the agent files and `mock
 - New checks in code: the resource plan against `team.json`, and the Financial Agent's approval flags against the calculator. See ADR-067 and ADR-068 (both proposed).
 - Golden case: EUR 4,048.50 at 42.95 % margin (green) for the lower-market rate card. The agents vary between runs, so the live test can still fail on the estimate or the plan.
 
+## Risk & Quality in the chain (13 December)
+
+- `risk-quality-agent` (version 2) is the seventh and last step, after Financial, and is mirrored in `agents/Risk-and-Quality.md`.
+- Its report (`pass`, `pass_with_warnings` or `fail`) is internal. A blocking report stops the chain.
+- This is the light MVP version: one review after Financial, not the three described for the full agent.
+
 ## Language and file names (12 December, owner's instruction)
 
 All documentation shall be in English. The whole V4 package has been translated, and `ENDRINGSLOGG-V4.md` has been renamed to `CHANGELOG.md`. The document files now have English names:

@@ -47,19 +47,20 @@ def apply_adr_066(scope: dict) -> tuple[dict, list[str]]:
 
 
 # The Estimation agent is told to make one UI task but does not reliably do so.
-UI_TASK = re.compile(r"\bui\b|user interface|front[- ]?end|screens?\b|views?\b|pages?\b", re.IGNORECASE)
-NOT_UI_TASK = re.compile(r"\bapi\b|database|data model|back[- ]?end|deploy", re.IGNORECASE)
+# A task that says UI is one, also as "UI and backend". One that only names a page or
+# view is not when it is about the backend.
+UI_WORDS = re.compile(r"\bui\b|user interface|front[- ]?end", re.IGNORECASE)
+VIEW_WORDS = re.compile(r"screens?\b|views?\b|pages?\b", re.IGNORECASE)
+NOT_UI_TASK = re.compile(r"\bapi\b|database|data model|deploy", re.IGNORECASE)
+BACKEND = re.compile(r"back[- ]?end", re.IGNORECASE)
 MAX_UI_HOURS = 24  # The upper end for a small project in the agent's sizing rule.
 
 
 def is_ui_task(task: dict) -> bool:
     name = task.get("name", "")
-    return (
-        task["type"] == "new_build"
-        and task["role"] == "mid"
-        and bool(UI_TASK.search(name))
-        and not NOT_UI_TASK.search(name)
-    )
+    if task["type"] != "new_build" or task["role"] != "mid" or NOT_UI_TASK.search(name):
+        return False
+    return bool(UI_WORDS.search(name)) or bool(VIEW_WORDS.search(name) and not BACKEND.search(name))
 
 
 def apply_single_ui_task(estimate: dict) -> tuple[dict, list[str]]:
@@ -109,3 +110,15 @@ def apply_financial_flags(assessment: dict, pricing: dict) -> tuple[dict, list[s
         if name in assessment and assessment[name] != value
     ]
     return {**assessment, **flags}, notes
+
+
+def apply_risk_blocking(report: dict) -> tuple[dict, list[str]]:
+    """Block if the report says so in any way. Never unblocks."""
+    blocked = (
+        bool(report.get("blocking"))
+        or report.get("status") == "fail"
+        or any(finding.get("severity") == "blocking" for finding in report.get("findings", []))
+    )
+    if not blocked or (report.get("status") == "fail" and report.get("blocking")):
+        return report, []
+    return {**report, "status": "fail", "blocking": True}, ["Risk & Quality: report corrected to fail and blocking"]

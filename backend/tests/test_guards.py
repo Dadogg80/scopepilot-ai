@@ -1,7 +1,7 @@
 import pytest
 
 from scopepilot import orchestrator
-from scopepilot.guards import apply_adr_066, apply_single_ui_task
+from scopepilot.guards import apply_adr_066, apply_single_ui_task, is_ui_task
 
 
 def blocked(*reasons, question=None, priority="must"):
@@ -93,3 +93,17 @@ def test_small_ui_tasks_are_summed_without_reaching_the_cap():
 def test_one_ui_task_within_the_cap_is_left_alone():
     estimate = {"tasks": [ui("Portal UI", 24, "FR-1")]}
     assert apply_single_ui_task(estimate) == (estimate, [])
+
+
+@pytest.mark.parametrize(
+    "name, expected",
+    [
+        ("Develop Admin Page UI and Backend", True),
+        ("UI Development for Customer Portal", True),
+        ("Admin page", True),
+        ("Backend for the admin page", False),
+        ("API Endpoints and Data Model for Booking Management", False),
+    ],
+)
+def test_which_tasks_count_as_ui(name, expected):
+    assert is_ui_task(ui(name, 8, "FR-1")) is expected

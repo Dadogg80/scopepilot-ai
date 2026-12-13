@@ -1,5 +1,5 @@
 """The orchestrator: Meeting Intelligence, Scope & Requirements, Solution Architect, Estimation,
-then Resource Planning and Financial.
+then Resource Planning, Financial and a Risk & Quality review.
 """
 
 from __future__ import annotations
@@ -10,7 +10,7 @@ from uuid import uuid4
 from . import mockdata, telemetry
 from .agents.foundry_client import AgentError, call_agent, setting
 from .estimate_checks import check_estimate
-from .guards import apply_adr_066, apply_financial_flags, apply_single_ui_task
+from .guards import apply_adr_066, apply_financial_flags, apply_risk_blocking, apply_single_ui_task
 from .plan_checks import check_plan
 from .pricing_tool import price_estimate
 
@@ -79,7 +79,38 @@ def _run_steps(transcript: str, market: str, start_date: date) -> dict:
     if financial := setting("FINANCIAL_AGENT_NAME", "financial-agent"):
         result["financial"] = _price(financial, market, estimate, resource_plan)
         result["guard_overrides"] = result["guard_overrides"] + result["financial"].pop("overrides")
+    if reviewer := setting("RISK_QUALITY_AGENT_NAME", "risk-quality-agent"):
+        _review(reviewer, scope, architecture, estimate, resource_plan, result)
     return result
+
+
+def _review(
+    agent_name: str, scope: dict, architecture: dict, estimate: dict, resource_plan: dict | None, result: dict
+) -> None:
+    """Internal quality report. A blocking one stops the chain before any proposal."""
+    financial = result.get("financial")
+    report = call_agent(
+        agent_name,
+        {
+            "scope": scope,
+            "architecture": architecture,
+            "estimate": estimate,
+            "resource_plan": resource_plan,
+            "financial": financial and {"assessment": financial["assessment"], "pricing": financial["pricing"]},
+        },
+    )
+    with telemetry.span("risk_quality.check") as check:
+        report, overrides = apply_risk_blocking(report)
+        check.set_attribute("risk_quality.status", str(report.get("status")))
+        check.set_attribute("risk_quality.findings", len(report.get("findings", [])))
+    result["risk_quality"] = report
+    result["guard_overrides"] = result["guard_overrides"] + overrides
+    if report.get("blocking"):
+        result["status"] = "blocked"
+        reasons = [f["description"] for f in report.get("findings", []) if f.get("severity") == "blocking"]
+        result["blocking_reasons"] = [f"Risk & Quality: {reason}" for reason in reasons] or [
+            "Risk & Quality: the review failed"
+        ]
 
 
 def _plan(agent_name: str, estimate: dict, start_date: date, result: dict) -> dict | None:

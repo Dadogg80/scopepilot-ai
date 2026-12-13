@@ -148,7 +148,7 @@ def test_chain_on_golden_case():
 
     assert set(result["meeting_intelligence"]) == MEETING_KEYS
     assert set(result["scope_requirements"]) == SCOPE_KEYS
-    assert result["status"] == "ready", result["blocking_reasons"]
+    assert result["status"] == "ready", result["blocking_reasons"]  # scope or review
 
     assert set(result["solution_architecture"]) == ARCHITECTURE_KEYS
     problems = golden_deviations(result["meeting_intelligence"], result["scope_requirements"])
@@ -163,3 +163,6 @@ def test_chain_on_golden_case():
     pricing = result["financial"]["pricing"]
     assert (pricing["total_price"], pricing["margin_percent"], pricing["status"]) == ("4048.50", "42.95", "green")
     assert result["financial"]["assessment"]["status"] == "assessed"
+
+    review = result["risk_quality"]
+    assert (review["status"], review["blocking"]) == ("pass_with_warnings", False), review["findings"]
