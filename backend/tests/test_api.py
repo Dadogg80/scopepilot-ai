@@ -1,9 +1,25 @@
+import multiprocessing
+from pathlib import Path
+
 import pytest
+from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from scopepilot import api, diagnostics, progress
+from scopepilot import api, approvals, diagnostics, progress
 
 from test_approvals import result as approval_result
+
+
+def _hold_file_lock(path, entered, release):
+    descriptor = api._try_acquire_file_lock(Path(path))
+    if descriptor is None:
+        entered.set()
+        return
+    try:
+        entered.set()
+        release.wait(5)
+    finally:
+        api._release_file_lock(descriptor)
 
 
 @pytest.fixture
@@ -14,6 +30,7 @@ def client(monkeypatch, tmp_path):
         with progress.step("proposal-agent"):
             pass
         given = approval_result(run_id=run_id)
+        given["proposal"]["draft"]["version"] = options.get("proposal_version", "1")
         given["proposal"]["draft"]["valid_until"] = "2999-01-01"
         return given
 
@@ -60,6 +77,9 @@ def test_a_run_goes_from_start_to_approval(client):
 
     state = client.get(f"/runs/{run_id}").json()
     assert (state["status"], state["approval_status"]) == ("awaiting_approval", "awaiting_approval")
+    assert state["lineage_id"] == run_id
+    assert state["parent_run_id"] is None
+    assert state["lineage_history"][0]["id"] == run_id
     (step,) = state["steps"]
     assert (step["name"], step["status"]) == ("proposal-agent", "done") and step["ended_at"] >= step["started_at"]
     assert client.get("/runs").json()[0]["status"] == "awaiting_approval"
@@ -74,6 +94,438 @@ def test_a_run_goes_from_start_to_approval(client):
     assert client.post(f"/runs/{run_id}/approval", json=decision).json()["status"] == "approved"
     assert client.post(f"/runs/{run_id}/approval", json=decision).status_code == 409
     assert client.get(f"/runs/{run_id}/proposal").json()["approved"] is True
+
+
+def test_successful_rerun_supersedes_proposal_and_exposes_lineage_history(client):
+    first_reply = start(client).json()
+    first_id = first_reply["run_id"]
+    retried = client.post(f"/runs/{first_id}/retry", json={"transcript": "revised meeting"})
+    assert retried.status_code == 202
+    second_reply = retried.json()
+    second_id = second_reply["run_id"]
+
+    assert second_reply == {
+        "run_id": second_id,
+        "lineage_id": first_id,
+        "parent_run_id": first_id,
+        "supersedes_run_id": None,
+    }
+    first = client.get(f"/runs/{first_id}").json()
+    second = client.get(f"/runs/{second_id}").json()
+    assert first["approval_status"] == "superseded"
+    assert second["lineage_id"] == first_id
+    assert second["parent_run_id"] == first_id
+    assert second["supersedes_run_id"] == first_id
+    assert [item["id"] for item in second["lineage_history"]] == [first_id, second_id]
+    assert [item["proposal_version"] for item in second["lineage_history"]] == ["1", "2"]
+    assert client.get(f"/runs/{first_id}/proposal").json()["status"] == "superseded"
+    assert client.post(f"/runs/{first_id}/approval", json={"decision": "approve", "by": "Ivo"}).status_code == 409
+    summary = {item["id"]: item for item in client.get("/runs").json()}
+    assert summary[first_id]["status"] == "superseded"
+    assert summary[second_id]["supersedes_run_id"] == first_id
+
+
+def test_failed_rerun_does_not_supersede_existing_proposal(client, monkeypatch):
+    first_id = start(client).json()["run_id"]
+
+    def broken(*args, **kwargs):
+        raise RuntimeError("replacement unavailable")
+
+    monkeypatch.setattr(api, "run_chain", broken)
+    second_id = client.post(f"/runs/{first_id}/retry", json={"transcript": "revised"}).json()["run_id"]
+
+    assert client.get(f"/runs/{first_id}/proposal").json()["status"] == "awaiting_approval"
+    failed = client.get(f"/runs/{second_id}").json()
+    assert failed["status"] == "failed"
+    assert failed["supersedes_run_id"] is None
+
+
+def test_blocked_rerun_does_not_supersede_existing_proposal(client, monkeypatch):
+    first_id = start(client).json()["run_id"]
+
+    def blocked(*args, **kwargs):
+        return {
+            "run_id": kwargs["run_id"],
+            "status": "blocked",
+            "blocking_reasons": ["Missing critical scope information."],
+        }
+
+    monkeypatch.setattr(api, "run_chain", blocked)
+    second_id = client.post(f"/runs/{first_id}/retry", json={"transcript": "revised"}).json()["run_id"]
+
+    assert client.get(f"/runs/{first_id}/proposal").json()["status"] == "awaiting_approval"
+    assert client.get(f"/runs/{second_id}").json()["status"] == "blocked"
+    assert client.get(f"/runs/{second_id}").json()["supersedes_run_id"] is None
+
+
+def test_replacement_preserves_approved_proposal_and_contract_api(client, monkeypatch, tmp_path):
+    first_id = start(client).json()["run_id"]
+    approved = client.post(f"/runs/{first_id}/approval", json={"decision": "approve", "by": "Ivo"})
+    assert approved.status_code == 200
+    old_document = (api.RUNS / "approvals" / first_id / "approved.md").read_text()
+
+    second_id = client.post(
+        f"/runs/{first_id}/retry",
+        json={"transcript": "revised meeting"},
+    ).json()["run_id"]
+
+    historical = client.get(f"/runs/{first_id}/proposal").json()
+    assert historical["status"] == "approved"
+    assert historical["approved"] is True
+    assert historical["document"] == old_document
+    contract = tmp_path / "contract.md"
+    contract.write_text("contract draft")
+    monkeypatch.setattr(api, "create_contract", lambda *args: contract)
+    assert client.post(f"/runs/{first_id}/contract", json={}).status_code == 200
+    assert client.get(f"/runs/{second_id}").json()["supersedes_run_id"] is None
+
+
+def test_create_idempotency_reuses_durable_run_and_rejects_changed_payload(client, monkeypatch):
+    calls = []
+    real_chain = api.run_chain
+
+    def counted(*args, **kwargs):
+        calls.append(args[0])
+        return real_chain(*args, **kwargs)
+
+    monkeypatch.setattr(api, "run_chain", counted)
+    key = "123e4567-e89b-12d3-a456-426614174000"
+    headers = {"Idempotency-Key": key}
+    payload = {"transcript": "Durable draft", "customer_name": "C", "project_name": "P"}
+
+    first = client.post("/runs", data=payload, headers=headers)
+    repeated = client.post("/runs", data=payload, headers=headers)
+    conflict = client.post("/runs", data={**payload, "transcript": "Changed draft"}, headers=headers)
+
+    assert first.status_code == repeated.status_code == 202
+    assert first.json() == repeated.json()
+    assert conflict.status_code == 409
+    assert client.get(f"/runs/{first.json()['run_id']}").json()["transcript"] == payload["transcript"]
+    assert len(calls) == 1
+    assert len(client.get("/runs").json()) == 1
+
+
+def test_retry_idempotency_replays_after_completion_and_rejects_changed_payload(client, monkeypatch):
+    calls = []
+    real_chain = api.run_chain
+
+    def counted(*args, **kwargs):
+        calls.append(args[0])
+        return real_chain(*args, **kwargs)
+
+    monkeypatch.setattr(api, "run_chain", counted)
+    key = "123e4567-e89b-12d3-a456-426614174002"
+    headers = {"Idempotency-Key": key}
+    source_id = client.post("/runs", data={"transcript": "source meeting"}, headers=headers).json()["run_id"]
+    body = {"transcript": "  corrected\n\n meeting  "}
+
+    first = client.post(f"/runs/{source_id}/retry", json=body, headers=headers)
+    # TestClient has already executed the BackgroundTask: this models a lost
+    # response followed by replay after the first child run has completed.
+    replay = client.post(f"/runs/{source_id}/retry", json=body, headers=headers)
+    conflict = client.post(
+        f"/runs/{source_id}/retry",
+        json={"transcript": "different"},
+        headers=headers,
+    )
+    other_source_id = start(client, transcript="another source").json()["run_id"]
+    wrong_source = client.post(
+        f"/runs/{other_source_id}/retry",
+        json=body,
+        headers=headers,
+    )
+
+    assert first.status_code == replay.status_code == 202
+    assert first.json() == replay.json()
+    assert conflict.status_code == 409
+    assert wrong_source.status_code == 409
+    child_id = first.json()["run_id"]
+    child = client.get(f"/runs/{child_id}").json()
+    assert child["transcript"] == "corrected\n\n meeting"
+    assert child["parent_run_id"] == source_id
+    assert child["lineage_id"] == source_id
+    assert len(calls) == 3  # two source runs plus one retry only
+
+
+def test_retry_idempotency_treats_omitted_body_and_same_effective_transcript_as_equal(client, monkeypatch):
+    def failed(*args, **kwargs):
+        raise RuntimeError("initial submission failed")
+
+    monkeypatch.setattr(api, "run_chain", failed)
+    source_id = start(client, transcript="same transcript").json()["run_id"]
+    monkeypatch.setattr(api, "run_chain", lambda transcript, run_id, **kwargs: approval_result(run_id=run_id))
+    headers = {"Idempotency-Key": "123e4567-e89b-12d3-a456-426614174003"}
+
+    omitted = client.post(f"/runs/{source_id}/retry", headers=headers)
+    explicit = client.post(
+        f"/runs/{source_id}/retry",
+        json={"transcript": "same transcript"},
+        headers=headers,
+    )
+
+    assert omitted.status_code == explicit.status_code == 202
+    assert omitted.json() == explicit.json()
+
+
+def test_idempotency_key_must_be_a_canonical_lowercase_uuid(client):
+    invalid = client.post(
+        "/runs",
+        data={"transcript": "meeting"},
+        headers={"Idempotency-Key": "123E4567-E89B-12D3-A456-426614174000"},
+    )
+    assert invalid.status_code == 400
+    assert invalid.json()["detail"] == "Idempotency-Key must be a lowercase UUID"
+
+
+def test_audio_idempotency_cleans_duplicate_and_conflicting_uploads(client, monkeypatch, tmp_path):
+    folders = []
+
+    def make_upload_folder():
+        path = tmp_path / f"upload-{len(folders)}"
+        path.mkdir()
+        folders.append(path)
+        return str(path)
+
+    monkeypatch.setattr(api.tempfile, "mkdtemp", make_upload_folder)
+    transcribed = []
+
+    def fake_transcribe(path):
+        transcribed.append(path.read_bytes())
+        return {"duration_ms": 100, "segments": [{"speaker": "Speaker 1", "start_ms": 0, "text": "Hello"}]}
+
+    monkeypatch.setattr(api, "transcribe", fake_transcribe)
+    key = "123e4567-e89b-12d3-a456-426614174001"
+    headers = {"Idempotency-Key": key}
+    fields = {"customer_name": "C", "project_name": "P"}
+
+    first = client.post("/runs", data=fields, files={"audio": ("meeting.wav", b"RIFF-one")}, headers=headers)
+    duplicate = client.post("/runs", data=fields, files={"audio": ("meeting.wav", b"RIFF-one")}, headers=headers)
+    conflict = client.post("/runs", data=fields, files={"audio": ("meeting.wav", b"RIFF-two")}, headers=headers)
+
+    assert first.status_code == duplicate.status_code == 202
+    assert first.json() == duplicate.json()
+    assert conflict.status_code == 409
+    assert transcribed == [b"RIFF-one"]
+    assert folders and all(not folder.exists() for folder in folders)
+
+
+def test_idempotency_file_lock_is_shared_across_processes(client):
+    context = multiprocessing.get_context("fork")
+    key_hash = "a" * 64
+    lock_path = api.RUNS / "api" / "idempotency" / f"{key_hash}.lock"
+    entered, release = context.Event(), context.Event()
+    process = context.Process(target=_hold_file_lock, args=(str(lock_path), entered, release))
+    process.start()
+    try:
+        assert entered.wait(5)
+        assert api._try_acquire_file_lock(lock_path) is None
+    finally:
+        release.set()
+        process.join(5)
+    assert process.exitcode == 0
+    descriptor = api._try_acquire_file_lock(lock_path)
+    assert descriptor is not None
+    api._release_file_lock(descriptor)
+
+
+def test_lifespan_does_not_fail_run_owned_by_another_live_worker(client):
+    context = multiprocessing.get_context("fork")
+    run_id = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa"
+    lineage_id = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb"
+    api._save(
+        {
+            "id": run_id,
+            "lineage_id": lineage_id,
+            "status": "running",
+            "created_at": "2026-12-13T00:00:00+00:00",
+            "steps": [],
+            "result": None,
+            "error": None,
+            "input": {"transcript": "still running"},
+        }
+    )
+    entered, release = context.Event(), context.Event()
+    process = context.Process(
+        target=_hold_file_lock,
+        args=(str(api._lineage_lock(lineage_id)), entered, release),
+    )
+    process.start()
+    try:
+        assert entered.wait(5)
+        with TestClient(api.app, headers={"X-API-Key": "test-key"}) as startup_client:
+            assert startup_client.get("/health").status_code == 200
+        assert api._load(run_id)["status"] == "running"
+    finally:
+        release.set()
+        process.join(5)
+    assert process.exitcode == 0
+
+
+@pytest.mark.parametrize("marker", ["", "not-a-uuid"])
+def test_lifespan_recovers_queued_run_with_stale_lock_file(client, marker):
+    run_id = "cccccccc-cccc-4ccc-8ccc-cccccccccccc"
+    lineage_id = "dddddddd-dddd-4ddd-8ddd-dddddddddddd"
+    api._save(
+        {
+            "id": run_id,
+            "lineage_id": lineage_id,
+            "status": "queued",
+            "created_at": "2026-12-13T00:00:00+00:00",
+            "steps": [],
+            "result": None,
+            "error": None,
+            "input": {"transcript": "interrupted"},
+        }
+    )
+    lock_path = api._lineage_lock(lineage_id)
+    lock_path.parent.mkdir(parents=True, exist_ok=True)
+    lock_path.write_text(marker)  # Persistent lock files need no marker contents.
+
+    with TestClient(api.app, headers={"X-API-Key": "test-key"}) as startup_client:
+        assert startup_client.get("/health").status_code == 200
+    assert api._load(run_id)["status"] == "failed"
+    descriptor = api._try_acquire_file_lock(lock_path)
+    assert descriptor is not None
+    api._release_file_lock(descriptor)
+
+
+@pytest.mark.parametrize("crash_point", ["before_request", "after_request"])
+def test_lifespan_restores_durable_completed_proposal_after_interruption(client, monkeypatch, crash_point):
+    lineage_id = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee"
+    parent_run_id = None
+    lineage_sequence = 1
+    if crash_point == "before_request":
+        parent_run_id = "ffffffff-ffff-4fff-8fff-ffffffffffff"
+        lineage_sequence = 2
+        previous = approval_result(run_id=parent_run_id)
+        previous["lineage_id"] = lineage_id
+        previous["lineage_sequence"] = 1
+        approvals.create_request(api.RUNS / "approvals", previous)
+
+    run_id = "99999999-9999-4999-8999-999999999999"
+    options = {
+        "market": "ES-IT",
+        "start_date": None,
+        "customer_name": "C",
+        "project_name": "P",
+    }
+
+    def finished_chain(transcript, run_id, proposal_version, **kwargs):
+        result = approval_result(run_id=run_id)
+        result["proposal"]["draft"]["version"] = proposal_version
+        return result
+
+    monkeypatch.setattr(api, "run_chain", finished_chain)
+    state = {
+        "id": run_id,
+        "lineage_id": lineage_id,
+        "lineage_sequence": lineage_sequence,
+        "parent_run_id": parent_run_id,
+        "supersedes_run_id": None,
+        "status": "queued",
+        "created_at": "2026-12-13T00:00:00+00:00",
+        "steps": [],
+        "result": None,
+        "error": None,
+        "input": {"transcript": "recovered meeting", **options},
+    }
+    api._save(state)
+    lock_fd = api._acquire_lineage(lineage_id)
+
+    if crash_point == "before_request":
+        real_create = approvals.create_request
+        monkeypatch.setattr(
+            approvals,
+            "create_request",
+            lambda *args, **kwargs: (_ for _ in ()).throw(SystemExit("simulated crash")),
+        )
+        with pytest.raises(SystemExit):
+            api._execute(state, "recovered meeting", None, options, lock_fd)
+        monkeypatch.setattr(approvals, "create_request", real_create)
+    else:
+        real_save = api._save
+
+        def fail_final_status_save(current):
+            if current["id"] == run_id and current["status"] == "awaiting_approval":
+                raise SystemExit("simulated crash after approval request")
+            real_save(current)
+
+        monkeypatch.setattr(api, "_save", fail_final_status_save)
+        with pytest.raises(SystemExit):
+            api._execute(state, "recovered meeting", None, options, lock_fd)
+        monkeypatch.setattr(api, "_save", real_save)
+
+    with TestClient(api.app, headers={"X-API-Key": "test-key"}) as startup_client:
+        assert startup_client.get("/health").status_code == 200
+
+    recovered = api._load(run_id)
+    request = approvals.find_request(api.RUNS / "approvals", run_id)
+    assert recovered["status"] == "awaiting_approval"
+    assert recovered["result"]["proposal"]["status"] == "draft"
+    assert request["status"] == "awaiting_approval"
+    if parent_run_id:
+        assert approvals.find_request(api.RUNS / "approvals", parent_run_id)["status"] == "superseded"
+        assert request["supersedes_run_id"] == parent_run_id
+    else:
+        assert request["supersedes_run_id"] is None
+
+
+def test_blocking_issue_locations_require_exact_transcript_match_and_use_utf16_offsets(client, monkeypatch):
+    def blocked(transcript, run_id, **kwargs):
+        return {
+            "run_id": run_id,
+            "status": "blocked",
+            "blocking_reasons": ["Proposal: forbidden wording: 'cost'"],
+            "proposal": {
+                "status": "blocked",
+                "problems": ["forbidden wording: 'cost'", "forbidden wording: 'cost'", "price mismatch"],
+            },
+        }
+
+    monkeypatch.setattr(api, "run_chain", blocked)
+    run_id = start(client, transcript="😀 cost").json()["run_id"]
+    issues = client.get(f"/runs/{run_id}").json()["result"]["blocking_issues"]
+
+    assert issues == [
+        {
+            "code": "proposal_wording_match",
+            "source": "Proposal",
+            "message": (
+                "This exact phrase also appears in the transcript. It is a possible textual location, "
+                "not evidence that the transcript caused the proposal check to fail."
+            ),
+            "occurrences": [{"start_utf16": 3, "end_utf16": 7, "text": "cost"}],
+        }
+    ]
+
+
+def test_blocking_issues_omit_nonmatching_or_nonwording_findings(client, monkeypatch):
+    def blocked(transcript, run_id, **kwargs):
+        return {
+            "run_id": run_id,
+            "status": "blocked",
+            "blocking_reasons": ["Proposal: a validation issue"],
+            "proposal": {
+                "status": "blocked",
+                "problems": ["forbidden wording: 'cost'", "price mismatch"],
+            },
+        }
+
+    monkeypatch.setattr(api, "run_chain", blocked)
+    run_id = start(client, transcript="meeting notes without the phrase").json()["run_id"]
+
+    assert "blocking_issues" not in client.get(f"/runs/{run_id}").json()["result"]
+
+
+def test_an_active_lineage_rejects_a_second_queued_run(client):
+    lineage_id = "11111111-1111-4111-8111-111111111111"
+    first_lock = api._acquire_lineage(lineage_id)
+    try:
+        with pytest.raises(HTTPException) as caught:
+            api._acquire_lineage(lineage_id)
+        assert caught.value.status_code == 409
+    finally:
+        api._release_file_lock(first_lock)
 
 
 def test_bad_input_and_foreign_callers_are_refused(client):

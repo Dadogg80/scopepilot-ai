@@ -41,3 +41,19 @@ def test_the_contract_is_filled_from_the_approved_dto(tmp_path):
     assert "<!--" not in text and "\n\n**Customer:**" in text
     assert "requires legal review" in text and "4048.50" in text and "{{" not in text
     assert not any(word in text.lower() for word in ("margin", "hourly", "2309.56"))
+
+
+def test_replacement_preserves_approved_proposal_and_contract_access(tmp_path):
+    request = drafted(tmp_path)
+    approvals.decide(tmp_path, "abc", "approve", "Ivo", today=date(2026, 12, 14))
+    replacement = result(run_id="replacement")
+    replacement["lineage_id"] = request["lineage_id"]
+    replacement["lineage_sequence"] = 2
+    replacement["parent_run_id"] = request["id"]
+    replacement["proposal"]["draft"]["version"] = "2"
+    approvals.create_request(tmp_path, replacement)
+
+    assert (tmp_path / request["id"] / "approved.md").exists()
+    assert approvals.find_request(tmp_path, "abc")["status"] == "approved"
+    assert approvals.is_approval_valid(tmp_path, "abc")
+    assert create_contract(tmp_path, "abc").exists()

@@ -5,6 +5,7 @@ import { GET, POST } from "../app/api/[...path]/route";
 import { api, json } from "./api";
 
 const id = "236e326f-8257-4b92-a3fb-d207711051f0";
+const idempotencyKey = "27e9ef3a-1994-4a81-a2c7-bdb5b07664d7";
 const host = "localhost:3000";
 const browser = { host, "x-scopepilot-client": "web" };
 const upstream = vi.fn<typeof fetch>();
@@ -31,6 +32,113 @@ test("the browser sends JSON to Next.js without a key", async () => {
   expect(headers.get("content-type")).toBe("application/json");
   expect(headers.get("x-scopepilot-client")).toBe("web");
   expect(headers.has("x-api-key")).toBe(false);
+});
+
+test("POST /runs forwards an optional UUID idempotency key to the backend", async () => {
+  const response = await POST(new Request("http://localhost:3000/api/runs", {
+    method: "POST",
+    headers: {
+      ...browser,
+      origin: "http://localhost:3000",
+      "content-type": "application/json",
+      "idempotency-key": idempotencyKey,
+    },
+    body: JSON.stringify({ transcript: "A meeting transcript" }),
+  }));
+  const [url, init] = upstream.mock.calls[0];
+  const headers = new Headers(init?.headers);
+
+  expect(response.status).toBe(202);
+  expect(String(url)).toBe("http://127.0.0.1:8000/runs");
+  expect(headers.get("idempotency-key")).toBe(idempotencyKey);
+  expect(headers.get("x-api-key")).toBe("test-only");
+  expect(await response.json()).toEqual({ ok: true });
+});
+
+test("POST /runs remains compatible without a key and rejects a malformed one", async () => {
+  const noKeyResponse = await POST(new Request("http://localhost:3000/api/runs", {
+    method: "POST",
+    headers: { ...browser, origin: "http://localhost:3000", "content-type": "application/json" },
+    body: JSON.stringify({ transcript: "A meeting transcript" }),
+  }));
+  expect(noKeyResponse.status).toBe(202);
+  expect(new Headers(upstream.mock.calls[0][1]?.headers).has("idempotency-key")).toBe(false);
+
+  upstream.mockClear();
+  const invalidResponse = await POST(new Request("http://localhost:3000/api/runs", {
+    method: "POST",
+    headers: {
+      ...browser,
+      origin: "http://localhost:3000",
+      "content-type": "application/json",
+      "idempotency-key": "not-a-uuid",
+    },
+    body: JSON.stringify({ transcript: "A meeting transcript" }),
+  }));
+  expect(invalidResponse.status).toBe(400);
+  expect(await invalidResponse.json()).toEqual({ detail: "Idempotency-Key must be a UUID." });
+  expect(upstream).not.toHaveBeenCalled();
+
+  const uppercaseResponse = await POST(new Request("http://localhost:3000/api/runs", {
+    method: "POST",
+    headers: {
+      ...browser,
+      origin: "http://localhost:3000",
+      "idempotency-key": idempotencyKey.toUpperCase(),
+    },
+  }));
+  expect(uppercaseResponse.status).toBe(400);
+  expect(upstream).not.toHaveBeenCalled();
+});
+
+test("POST /runs/{uuid}/retry forwards a lowercase UUID idempotency key", async () => {
+  const withoutKey = await POST(new Request(`http://localhost:3000/api/runs/${id}/retry`, {
+    method: "POST",
+    headers: { ...browser, origin: "http://localhost:3000" },
+  }));
+  expect(withoutKey.status).toBe(202);
+  expect(new Headers(upstream.mock.calls[0][1]?.headers).has("idempotency-key")).toBe(false);
+
+  upstream.mockClear();
+  const response = await POST(new Request(`http://localhost:3000/api/runs/${id}/retry`, {
+    method: "POST",
+    headers: { ...browser, origin: "http://localhost:3000", "idempotency-key": idempotencyKey },
+  }));
+  expect(response.status).toBe(202);
+  expect(new Headers(upstream.mock.calls[0][1]?.headers).get("idempotency-key")).toBe(idempotencyKey);
+});
+
+test("retry key forwarding only applies to the exact lowercase retry route", async () => {
+  const wrongCase = await POST(new Request(`http://localhost:3000/api/RUNS/${id}/RETRY`, {
+    method: "POST",
+    headers: { ...browser, origin: "http://localhost:3000", "idempotency-key": idempotencyKey },
+  }));
+  expect(wrongCase.status).toBe(202);
+  expect(new Headers(upstream.mock.calls[0][1]?.headers).has("idempotency-key")).toBe(false);
+
+  upstream.mockClear();
+  const trailingSlash = await POST(new Request(`http://localhost:3000/api/runs/${id}/retry/`, {
+    method: "POST",
+    headers: { ...browser, origin: "http://localhost:3000", "idempotency-key": idempotencyKey },
+  }));
+  expect(trailingSlash.status).toBe(404);
+  expect(upstream).not.toHaveBeenCalled();
+});
+
+test("retry idempotency headers are rejected if malformed and not forwarded to other routes", async () => {
+  const invalid = await POST(new Request(`http://localhost:3000/api/runs/${id}/retry`, {
+    method: "POST",
+    headers: { ...browser, origin: "http://localhost:3000", "idempotency-key": "not-a-uuid" },
+  }));
+  expect(invalid.status).toBe(400);
+  expect(upstream).not.toHaveBeenCalled();
+
+  const approval = await POST(new Request(`http://localhost:3000/api/runs/${id}/approval`, {
+    method: "POST",
+    headers: { ...browser, origin: "http://localhost:3000", "idempotency-key": idempotencyKey },
+  }));
+  expect(approval.status).toBe(202);
+  expect(new Headers(upstream.mock.calls[0][1]?.headers).has("idempotency-key")).toBe(false);
 });
 
 test("the server selects only the shared key from the root file", async () => {

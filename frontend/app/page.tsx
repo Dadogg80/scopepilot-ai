@@ -6,7 +6,7 @@ import { Kpi } from "@/components/charts";
 import { AttentionQueue, Funnel, MarginHealth } from "@/components/dashboard";
 import { Chip, ErrorNote } from "@/components/ui";
 import { api, type RunSummary } from "@/lib/api";
-import { amounts } from "@/lib/dashboard";
+import { amounts, currentProposals, currentRuns, proposalStatus } from "@/lib/dashboard";
 import { money, shortDate } from "@/lib/format";
 
 const FILTERS = [["all", "All"], ["awaiting_approval", "Waiting"], ["approved", "Approved"], ["needs_revision", "Revision"], ["blocked", "Blocked"], ["failed", "Failed"]] as const;
@@ -23,11 +23,13 @@ export default function Dashboard() {
   }, []);
 
   const all = runs ?? [];
-  const waiting = all.filter((r) => r.status === "awaiting_approval");
-  const approved = all.filter((r) => r.status === "approved");
+  const latestRuns = currentRuns(all);
+  const proposals = currentProposals(all);
+  const waiting = proposals.filter((r) => proposalStatus(r) === "awaiting_approval");
+  const approved = proposals.filter((r) => proposalStatus(r) === "approved");
   const open = [...waiting, ...approved];
-  const margins = all.filter((r) => r.margin_percent).map((r) => Number(r.margin_percent));
-  const shown = all.filter((r) => (filter === "all" || r.status === filter) &&
+  const margins = proposals.filter((r) => r.margin_percent).map((r) => Number(r.margin_percent));
+  const shown = latestRuns.filter((r) => (filter === "all" || r.status === filter) &&
     `${r.customer_name} ${r.project_name}`.toLowerCase().includes(query.toLowerCase()));
 
   return (
@@ -48,11 +50,11 @@ export default function Dashboard() {
       {error && <ErrorNote>{error}</ErrorNote>}
       {!runs && !error && <div role="status" aria-label="Loading runs" className="grid gap-4 sm:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-28" />)}</div>}
 
-      {runs && !!all.length && <AttentionQueue runs={all} />}
+      {runs && !!all.length && <AttentionQueue runs={[...new Map([...latestRuns, ...proposals].map((run) => [run.id, run])).values()]} />}
 
       {runs && (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
-          <Kpi label="Runs" value={all.length} note={`${approved.length} approved`} />
+          <Kpi label="Current runs" value={latestRuns.length} note={`${approved.length} approved`} />
           <Kpi label="Waiting for you" value={waiting.length} />
           <Kpi label="Pipeline value" value={amounts(open)} note="Waiting and approved, excl. VAT" />
           <Kpi label="Average margin" value={margins.length ? `${average(margins).toFixed(1)} %` : "–"} note="Internal" />
@@ -77,11 +79,11 @@ export default function Dashboard() {
       {!!all.length && (
         <section aria-labelledby="all-runs" className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 id="all-runs" className="mr-2">All runs <span className="help">({shown.length})</span></h2>
+            <h2 id="all-runs" className="mr-2">Current work <span className="help">({shown.length})</span></h2>
             <input type="search" aria-label="Search runs" placeholder="Search customer or project" value={query} onChange={(e) => setQuery(e.target.value)} className="mr-auto w-full max-w-xs" />
             <div role="group" aria-label="Filter by status" className="flex flex-wrap gap-2">
               {FILTERS.map(([id, label]) => {
-                const count = id === "all" ? all.length : all.filter((r) => r.status === id).length;
+                const count = id === "all" ? latestRuns.length : latestRuns.filter((r) => r.status === id).length;
                 if (id !== "all" && !count && filter !== id) return null;
                 return <button key={id} type="button" aria-pressed={filter === id} className={filter === id ? "" : "secondary"} onClick={() => setFilter(id)}>{label} <span className="tabular-nums opacity-70">{count}</span></button>;
               })}
@@ -90,17 +92,23 @@ export default function Dashboard() {
           <ul className="grid gap-4 md:grid-cols-2">
             {shown.map((run) => {
               const stopped = run.status === "blocked" || run.status === "failed";
+              const status = run.status;
               return (
                 <li key={run.id}>
-                  <Link href={`/runs/${run.id}`} className="card lift block">
-                    <span className="flex items-start justify-between gap-3"><strong className="text-lg">{run.customer_name || "Unnamed"}</strong><Chip status={run.status} /></span>
-                    <span className="help block">{run.project_name || run.id.slice(0, 8)}</span>
-                    <span className="mt-4 flex items-end justify-between gap-3">
-                      <span className={`text-2xl font-semibold tabular-nums ${stopped ? "text-muted" : ""}`}>{run.total_price ? money(run.total_price, run.currency) : "No price"}</span>
-                      {run.margin_status && !stopped && <Chip status={run.margin_status} />}
-                    </span>
-                    <span className="help mt-2 block">{shortDate(run.created_at)}{stopped ? " · Stopped before a proposal" : ""}</span>
-                  </Link>
+                  <article className="card lift">
+                    <Link href={`/runs/${run.id}`} className="block rounded-lg focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-accent">
+                      <span className="flex items-start justify-between gap-3"><strong className="text-lg">{run.customer_name || "Unnamed"}</strong><Chip status={status} /></span>
+                      <span className="help block">{run.project_name || run.id.slice(0, 8)}{run.proposal_version ? ` · Version ${run.proposal_version}` : ""}</span>
+                      <span className="mt-4 flex items-end justify-between gap-3">
+                        <span className={`text-2xl font-semibold tabular-nums ${stopped ? "text-muted" : ""}`}>{run.total_price ? money(run.total_price, run.currency) : "No price"}</span>
+                        {run.margin_status && !stopped && <Chip status={run.margin_status} />}
+                      </span>
+                      <span className="help mt-2 block">{shortDate(run.created_at)}{stopped ? " · Stopped before a proposal" : ""}</span>
+                    </Link>
+                    <Link href={`/runs/${run.id}/history`} className="mt-3 inline-block text-sm font-semibold text-accent underline underline-offset-2">
+                      View version history<span className="sr-only"> for {run.customer_name || run.id}</span>
+                    </Link>
+                  </article>
                 </li>
               );
             })}

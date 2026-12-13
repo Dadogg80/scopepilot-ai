@@ -32,9 +32,16 @@ def payment_schedule(total: str, milestones: list[dict]) -> list[tuple[str, int,
 
 
 def create_contract(store: Path, id_prefix: str, customer_org_no: str = "", customer_address: str = "") -> Path:
-    if not approvals.is_approval_valid(store, id_prefix):
-        raise approvals.ApprovalError("A contract is made only for an approved, unchanged proposal")
     request = approvals.find_request(store, id_prefix)
+    with approvals.lineage_guard(store, request.get("lineage_id") or request["id"]):
+        approvals._reconcile_lineage_locked(store, request.get("lineage_id") or request["id"])
+        return _create_contract_locked(store, id_prefix, customer_org_no, customer_address)
+
+
+def _create_contract_locked(store: Path, id_prefix: str, customer_org_no: str, customer_address: str) -> Path:
+    request = approvals.find_request(store, id_prefix)
+    if not approvals._is_approval_valid_locked(store, request):
+        raise approvals.ApprovalError("A contract is made only for an approved, unchanged proposal")
     dto = request["dto"]
     terms = mockdata.company_profile()["contract_terms"]
     payment = dto["payment_terms"]

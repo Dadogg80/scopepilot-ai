@@ -10,7 +10,7 @@ import { Pipeline } from "@/components/pipeline";
 import { stepResult } from "@/components/results";
 import { AGENTS, Steps } from "@/components/steps";
 import { Chip, ErrorNote } from "@/components/ui";
-import { api, json, type Run } from "@/lib/api";
+import { api, retryRun, type Run } from "@/lib/api";
 import { money } from "@/lib/format";
 
 export default function RunDetail() {
@@ -52,7 +52,7 @@ export default function RunDetail() {
 
   async function retry(transcript?: string) {
     try {
-      const { run_id } = await api<{ run_id: string }>(`/runs/${id}/retry`, transcript === undefined ? { method: "POST" } : json({ transcript }));
+      const { run_id } = await retryRun(id, transcript, run?.transcript);
       router.push(`/runs/${run_id}`);
     } catch (problem) {
       setError((problem as Error).message);

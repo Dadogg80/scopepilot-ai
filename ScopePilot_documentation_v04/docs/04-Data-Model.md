@@ -61,6 +61,8 @@ The following entities are proposed as the basis for the detailed database model
 | ResourcePlan            | Preliminary resource plan (separate from confirmed ResourceAllocation) |
 | WorkflowJob             | Persistent job in the PostgreSQL-based job queue (approved) |
 
+`MeetingConsent` is a target data entity, not a claim that the current UI persists consent evidence. The meeting capture checkbox is a gate for starting capture only; it is not durable, individual, identity-bound consent evidence.
+
 ## 3. Relations
 
 ```mermaid
@@ -94,6 +96,8 @@ One customer project shall be able to have several parallel scopes, with their o
 An approved scope shall not be overwritten when the customer comes with new requests. Changes shall create a new version or a new scope, depending on the nature of the change.
 
 Closed scopes shall still be available as a historical knowledge base.
+
+**Task 04 run lineage (implemented locally; backend suite passed; not deployed).** A rerun inherits an explicit source lineage; customer or project names do not determine grouping. Run-list responses expose lineage, version and status metadata, and run detail includes lineage history in oldest-to-newest order. Only an earlier proposal still in `awaiting_approval` may become `superseded`; approved and `needs_revision` proposals, their audit records and documents remain unchanged, and access to an approved contract remains valid. Replacement is staged as `preparing`; after the old pending proposal is superseded and its audit is persisted, the replacement is activated. The chain result is persisted before proposal creation; startup idempotently finds or creates the approval request, then finalizes run state, including recovery from faults immediately before or after request creation. Concurrent reruns in one lineage are rejected. Advisory `fcntl.flock` locks protect lineage and idempotency operations; startup fails queued/running work only when its lock is not held. Cross-process behavior was tested locally, but locking semantics on shared Azure Files have not been verified and remain a deployment QA gate.
 
 ## 5. Traceability
 
@@ -150,3 +154,13 @@ In the MVP, data is stored as JSON/files in the repo, not in PostgreSQL. The ent
 - `rate-cards.json`: synthetic rate cards (client rate per hour) for NO/UK and ES/IT.
 - `proposal-template.md`: fixed proposal template.
 - `golden-case-01.md`: one synthetic meeting with expected output.
+
+### 8.1 Task 04 browser-local meeting drafts
+
+The current frontend keeps unfinished meeting drafts in the browser's IndexedDB, separate from the backend run files and the future PostgreSQL model. A draft includes customer and project names, market, start date, selected language, interview-guide progress, capture step, source, transcript and recording references. Microphone capture is written as approximately two-second mono PCM16 segments; segments are reassembled as WAV for playback or transcription. Uploaded audio is also kept in browser storage while the draft is unfinished.
+
+This is device/browser-local recovery, not a server backup or a retention service. Data remains until the owner explicitly discards the draft or a submitted run is confirmed by reading `GET /runs/{id}` and matching its transcript, after which local deletion is attempted. There is no automatic expiry. Browser eviction, storage quotas, IndexedDB failures or device loss can make draft data unavailable. No encryption-at-rest promise is made. A browser-terminated active recording cannot be resumed; only previously saved segments may be recoverable.
+
+Run creation and retry accept an optional canonical lowercase UUID idempotency key. A repeat with the same normalized payload returns the original HTTP 202 metadata, including after completion; changed payload (or, for retry, changed source run) returns HTTP 409. Retry payload identity includes the source run and inherited options. The key hash and payload fingerprint are stored in the run JSON; there is no separate key TTL beyond run storage. Omitting the key retains the prior behavior.
+
+The frontend's retry-key mapping is stored separately in IndexedDB database `scopepilot-retry-idempotency` (version 1), in the `keys` object store. The record key is SHA-256 of source run ID plus effective transcript; each record contains only `{fingerprint, key}` where `key` is a canonical UUID. It contains no transcript/customer fields and is not stored in `localStorage`. A single read-write transaction gets or adds the mapping, serializing allocation across same-origin tabs. Mappings are retained for replay after a lost response or completed retry. If IndexedDB is unavailable, the retry POST is blocked and a user-visible error is shown.

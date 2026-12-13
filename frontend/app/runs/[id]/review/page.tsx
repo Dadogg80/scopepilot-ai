@@ -71,6 +71,9 @@ export default function Review() {
   const hasComment = !!comment.trim();
   const approveBlock = !by.trim() ? "Add your name to approve." : missingAck.length ? "Tick every box above to approve." : required.length && !hasComment ? "Add a comment that justifies the accepted warnings." : "";
   const otherBlock = !hasComment ? "Add a comment to reject or ask for changes." : "";
+  const isSuperseded = proposal?.status === "superseded" || run?.approval_status === "superseded";
+  const canDecide = proposal?.status === "awaiting_approval" && !isSuperseded;
+  const supersedingVersion = run?.lineage_history?.find((entry) => entry.supersedes_run_id === id);
   return (
     <div className="space-y-5">
       <Link href={`/runs/${id}`} className="underline">Back to the run</Link>
@@ -79,7 +82,7 @@ export default function Review() {
         <>
           <div className="flex flex-wrap items-center gap-3">
             <h1>Review proposal, version {proposal.version}</h1><Chip status={proposal.status} />
-            {proposal.status === "awaiting_approval" && <a href="#decision" className="ml-auto underline xl:hidden">Go to your decision</a>}
+            {canDecide && <a href="#decision" className="ml-auto underline xl:hidden">Go to your decision</a>}
           </div>
           <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_22rem]">
             <div className="min-w-0 space-y-8">
@@ -127,7 +130,7 @@ export default function Review() {
             </div>
             <aside id="decision" aria-label="Decision" className="space-y-4 xl:sticky xl:top-4 xl:max-h-[calc(100vh-2rem)] xl:overflow-y-auto">
               {error && <ErrorNote>{error}</ErrorNote>}
-              {proposal.status === "awaiting_approval" && (
+              {canDecide && (
                 <div className="card space-y-3 !border-2 !border-accent">
                   <h2>Your decision</h2>
                   {required.length > 0 && (
@@ -156,7 +159,22 @@ export default function Review() {
                   {otherBlock && <p className="help">{otherBlock}</p>}
                 </div>
               )}
-              {proposal.status !== "awaiting_approval" && (
+              {isSuperseded && (
+                <div className="card space-y-3 !border-2 !border-line" role="status">
+                  <h2>This proposal was superseded</h2>
+                  <p className="help">
+                    A newer proposal version replaced this one. Superseded records version history; it is not itself an owner decision.
+                    The historical document remains available to read and download below, but approval and contract actions are unavailable for this version.
+                  </p>
+                  {supersedingVersion && (
+                    <Link href={`/runs/${supersedingVersion.id}/review`} className="cta block text-center">
+                      View newer version{supersedingVersion.proposal_version ? ` ${supersedingVersion.proposal_version}` : ""}
+                    </Link>
+                  )}
+                  <Link href={`/runs/${id}`} className="block text-center underline">Back to the run</Link>
+                </div>
+              )}
+              {!isSuperseded && !canDecide && (
                 <div className="card space-y-3 !border-2 !border-accent" role="status">
                   <h2>{proposal.approved ? "Approved" : "Decision recorded"}</h2>
                   <p className="help">{proposal.approved ? "The proposal is approved. Nothing has been sent to the customer." : "This proposal has been decided. Open the run to see what happens next."}</p>

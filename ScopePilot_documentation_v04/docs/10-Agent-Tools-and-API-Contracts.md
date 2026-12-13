@@ -122,3 +122,33 @@ The Next.js proxy exposes the diagnostic paths through its existing exact-origin
 The response contains independent records for frontend/Vercel request handling, FastAPI, Container Apps, ACR, Docker/image metadata, managed identity, Foundry, required Foundry agents/model deployment, Azure AI Speech, Application Insights, Azure Files and PostgreSQL. `healthy` means only that the documented verification method succeeded; it does not assert an unqueried management-plane state, deployment readiness or telemetry ingestion.
 
 The Settings UI and sidebar use the same authenticated proxy. Automatic refresh uses only `GET /diagnostics`; the deep check is an explicit user action. A concurrent deep check can return HTTP 409, and HTTP 429 supplies `Retry-After` for the minimum wait. The backend limit is process-local, not a distributed guarantee. The Foundry agent/model check can remain unknown when the first metadata page is truncated; it is not an authoritative inventory.
+
+## 9. Task 04 run lineage and idempotency contract (implemented locally; not deployed)
+
+The following describes the coordinated backend implementation. It is local and uncommitted, has not been deployed, and must not be read as a production contract.
+
+| Method | Path | Task 04 behavior |
+| --- | --- | --- |
+| `POST` | `/runs` | Optional canonical lowercase UUID `Idempotency-Key`. Same key and normalized payload returns the original HTTP 202 metadata, even after completion; changed payload returns HTTP 409. Omitting the key retains prior create behavior. |
+| `GET` | `/runs` | Includes lineage, version and status metadata for each run. |
+| `GET` | `/runs/{id}` | Includes the stored transcript and `lineage_history`, ordered oldest to newest. The client confirms submitted data by checking the returned ID and `.transcript`; there is no separate `/transcript` route. |
+| `POST` | `/runs/{id}/retry` | Returns HTTP 202 with `{run_id, lineage_id, parent_run_id, supersedes_run_id}`. The new run inherits the source run's explicit lineage. Optional idempotency is bound to source run and inherited options: same key and normalized payload returns the original response, including after completion; changed payload or source returns HTTP 409. |
+| Proposal response | `/runs/{id}/proposal` | Includes lineage identifiers. |
+
+Names are not used to infer lineage. Only an earlier `awaiting_approval` proposal may be superseded, and the previous pending proposal is retired only after replacement staging succeeds. `approved` and `needs_revision` statuses and their audit records/documents are not rewritten; approved contract access remains valid. Concurrent reruns in one lineage return HTTP 409.
+
+Replacement is staged under a hidden `preparing` state; the prior `awaiting_approval` proposal is then superseded and its audit persisted before the replacement is activated. The chain result is persisted before proposal creation. Startup idempotently finds or creates the approval request and finalizes run state, recovering faults immediately before or after request creation. Read and decision paths also reconcile interrupted transitions. Approved and `needs_revision` proposals and their records remain unchanged. The idempotency key hash and payload fingerprint are stored in run JSON; there is no separate TTL beyond run storage. The frontend deletes a local meeting draft only after create returns successfully and `GET /runs/{id}` confirms the expected ID and transcript.
+
+Run updates use OS advisory `fcntl.flock` locks on files in `RUNS_DIR` to protect lineage/idempotency operations. Local cross-process behavior was tested; startup fails queued/running work only when its lock is not held, and stale empty/malformed lock marker files are harmless. Shared Azure Files lock semantics have not been verified and remain a deployment QA gate; these locks do not establish a cross-replica guarantee. Current backend validation results are recorded in `08-Test-and-Quality-Plan.md`. Implementation remains local/uncommitted and not deployed.
+
+### 9.1 Transcript-location limitations (04B)
+
+For a blocked proposal, `result.blocking_issues` is emitted only for a generated-proposal `forbidden wording: {repr(phrase)}` finding when that exact phrase also occurs in the stored input transcript. Each item has `code: "proposal_wording_match"`, `source: "Proposal"`, an explicit noncausal warning message, and `occurrences` containing every exact transcript occurrence. Offsets are 0-based half-open JavaScript UTF-16 code-unit offsets and `text` is the exact matched excerpt. Duplicate validator phrases are grouped. Other blocker types and unmatched phrases do not get structured locations.
+
+This overlap is only a candidate match; it is not evidence that the transcript caused or is otherwise causally related to the proposal wording. The frontend may use only validated, exact spans when supplied; otherwise it offers generic full-transcript editing. Legacy blocker text cannot establish a position, so no span is fabricated. This limited behavior does not imply comprehensive or causal end-to-end transcript highlighting.
+
+### 9.2 Browser retry-key mapping
+
+The frontend stores retry idempotency mappings in a dedicated IndexedDB database, `scopepilot-retry-idempotency` version 1, with one `keys` object store. The mapping key is SHA-256(source run ID + effective transcript); records contain only `{fingerprint, key}` with a canonical UUID, not transcript or customer fields. This mapping is not stored in `localStorage`. A single read-write transaction performs get-or-add, so same-origin tabs share the allocated mapping. Mappings are retained for replay after a lost response or completion. IndexedDB failure prevents the retry POST and produces a visible run-page error.
+
+Frontend validation results are recorded in `08-Test-and-Quality-Plan.md`. The implementation is local/uncommitted and not deployed.

@@ -12,11 +12,14 @@ diagrams/task-status.mmd: awaiting_approval, then approved or needs_revision.
 
 from __future__ import annotations
 
+import fcntl
 import hashlib
 import json
 import os
+from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import Iterator
 
 from .proposal import render
 
@@ -26,6 +29,26 @@ DECISIONS = {"approve": "approved", "reject": "needs_revision", "request_changes
 
 class ApprovalError(RuntimeError):
     """The decision is not allowed. Safe to print."""
+
+
+@contextmanager
+def lineage_guard(store: Path, lineage_id: str) -> Iterator[None]:
+    """Serialize proposal lifecycle changes within one lineage across workers."""
+    lock_dir = store / ".locks"
+    lock_dir.mkdir(parents=True, exist_ok=True)
+    lock_name = hashlib.sha256(lineage_id.encode("utf-8")).hexdigest() + ".lock"
+    descriptor = os.open(lock_dir / lock_name, os.O_CREAT | os.O_RDWR, 0o600)
+    locked = False
+    try:
+        fcntl.flock(descriptor, fcntl.LOCK_EX)
+        locked = True
+        yield
+    finally:
+        try:
+            if locked:
+                fcntl.flock(descriptor, fcntl.LOCK_UN)
+        finally:
+            os.close(descriptor)
 
 
 def required_acknowledgements(result: dict) -> list[dict]:
@@ -45,28 +68,76 @@ def required_acknowledgements(result: dict) -> list[dict]:
     return required
 
 
-def next_version(store: Path, customer_name: str, project_name: str) -> str:
-    earlier = [r for r in list_requests(store) if (r["customer_name"], r["project_name"]) == (customer_name, project_name)]
+def next_version(store: Path, lineage_id: str) -> str:
+    """Return the next proposal version in an explicit run lineage.
+
+    Customer and project names are display data, not identity: unrelated work
+    with the same names must not share a version sequence.
+    """
+    earlier = [
+        request
+        for request in list_requests(store)
+        if request.get("lineage_id", request["id"]) == lineage_id
+    ]
     return str(len(earlier) + 1)
 
 
 def create_request(store: Path, result: dict) -> dict:
+    lineage_id = result.get("lineage_id") or result["run_id"]
+    with lineage_guard(store, lineage_id):
+        _reconcile_lineage_locked(store, lineage_id)
+        return _create_request_locked(store, result)
+
+
+def ensure_request(store: Path, result: dict) -> dict:
+    """Idempotently restore a durable proposal request after an interrupted run."""
+    lineage_id = result.get("lineage_id") or result["run_id"]
+    with lineage_guard(store, lineage_id):
+        _reconcile_lineage_locked(store, lineage_id)
+        request = next(
+            (item for item in _list_requests_raw(store) if item["id"] == result["run_id"]),
+            None,
+        )
+        if request and request["status"] == "abandoned":
+            request["status"] = "preparing"
+            request.pop("abandoned_at", None)
+            _write(store / request["id"] / "request.json", json.dumps(request, indent=2, ensure_ascii=False))
+            _reconcile_lineage_locked(store, lineage_id)
+            request = next(item for item in _list_requests_raw(store) if item["id"] == result["run_id"])
+        return request or _create_request_locked(store, result)
+
+
+def _create_request_locked(store: Path, result: dict) -> dict:
     """Pause a drafted proposal for the owner. Raises if there is nothing to approve."""
     proposal = result.get("proposal", {})
     if result.get("status") != "awaiting_approval" or proposal.get("status") != "draft":
         raise ApprovalError("Only a drafted proposal can be sent to approval")
     draft, pricing = proposal["draft"], result["financial"]["pricing"]
+    lineage_id = result.get("lineage_id") or result["run_id"]
+    previous = [
+        request
+        for request in _list_requests_raw(store)
+        if request.get("lineage_id", request["id"]) == lineage_id
+        and request["status"] == "awaiting_approval"
+    ]
+    supersedes = previous[-1] if previous else None
     folder = store / result["run_id"]
-    folder.mkdir(parents=True)  # never overwrite an earlier request
+    folder.mkdir(parents=True, exist_ok=True)  # resume an interrupted write for this run id
 
     request = {
         "id": result["run_id"],
+        "lineage_id": lineage_id,
+        "lineage_sequence": result.get("lineage_sequence", 0),
+        "parent_run_id": result.get("parent_run_id"),
+        "supersedes_run_id": supersedes["id"] if supersedes else None,
         "version": draft["version"],
         "customer_name": draft["customer_name"],
         "project_name": draft["project_name"],
         "valid_until": draft["valid_until"],
         "created_at": _now(),
-        "status": "awaiting_approval",
+        # A staged request is complete on disk but cannot be approved or shown
+        # until the prior pending request has been retired.
+        "status": "preparing",
         "proposed": f"Proposal of {pricing['total_price']} {pricing['currency']} excluding VAT",
         "consequence": "Approval makes this version the approved proposal. Nothing is sent automatically.",
         "required_acknowledgements": required_acknowledgements(result),
@@ -87,12 +158,146 @@ def create_request(store: Path, result: dict) -> dict:
     }
     _write(folder / "draft.md", DRAFT_BANNER + proposal["document"])
     _write(folder / "request.json", json.dumps(request, indent=2, ensure_ascii=False))
+    if supersedes:
+        _supersede_lineage_requests(store, lineage_id, request)
+    request["status"] = "awaiting_approval"
+    _write(folder / "request.json", json.dumps(request, indent=2, ensure_ascii=False))
     return request
 
 
-def list_requests(store: Path) -> list[dict]:
+def _supersede_lineage_requests(store: Path, lineage_id: str, replacement: dict) -> None:
+    """Retire prior pending proposals only after the replacement is staged.
+
+    Approved and needs_revision records remain historical with their original
+    status. Approved documents and decisions are never invalidated here.
+    """
+    for previous in _list_requests_raw(store):
+        if (
+            previous["id"] == replacement["id"]
+            or previous.get("lineage_id", previous["id"]) != lineage_id
+            or previous["status"] != "awaiting_approval"
+        ):
+            continue
+
+        _append_supersede_audit(store, previous, replacement)
+        previous_status = previous["status"]
+        superseded_at = _now()
+        previous.update(
+            status="superseded",
+            superseded_from_status=previous_status,
+            superseded_by=replacement["id"],
+            superseded_at=superseded_at,
+        )
+        _write(store / previous["id"] / "request.json", json.dumps(previous, indent=2, ensure_ascii=False))
+
+
+def _append_supersede_audit(store: Path, previous: dict, replacement: dict) -> None:
+    if _has_supersede_audit(store, previous["id"], replacement["id"]):
+        return
+    record = {
+        "at": _now(),
+        "by": "system",
+        "decision": "supersede",
+        "comment": "A replacement proposal is ready.",
+        "accepted": [],
+        "proposal_id": previous["id"],
+        "version": previous["version"],
+        "document_sha256": previous["document_sha256"],
+        "valid_until": previous["valid_until"],
+        "superseded_by": replacement["id"],
+    }
+    with (store / "audit.jsonl").open("a", encoding="utf-8") as log:
+        log.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def _has_supersede_audit(store: Path, proposal_id: str, replacement_id: str) -> bool:
+    path = store / "audit.jsonl"
+    if not path.exists():
+        return False
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            record = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        if (
+            record.get("decision") == "supersede"
+            and record.get("proposal_id") == proposal_id
+            and record.get("superseded_by") == replacement_id
+        ):
+            return True
+    return False
+
+
+def _list_requests_raw(store: Path) -> list[dict]:
     files = store.glob("*/request.json") if store.exists() else []
-    return sorted((json.loads(path.read_text(encoding="utf-8")) for path in files), key=lambda r: r["created_at"])
+    return sorted(
+        (json.loads(path.read_text(encoding="utf-8")) for path in files),
+        key=lambda request: (request.get("lineage_sequence", 0), request["created_at"]),
+    )
+
+
+def list_requests(store: Path) -> list[dict]:
+    """List externally visible proposals, omitting uncommitted lifecycle records."""
+    reconcile_all_lineages(store)
+    return [
+        request
+        for request in _list_requests_raw(store)
+        if request["status"] not in {"preparing", "abandoned"}
+    ]
+
+
+def _reconcile_lineage_locked(store: Path, lineage_id: str) -> None:
+    requests = [
+        request
+        for request in _list_requests_raw(store)
+        if request.get("lineage_id", request["id"]) == lineage_id
+    ]
+    for staged in (r for r in requests if r["status"] == "preparing"):
+        previous = next((r for r in requests if r["id"] == staged.get("supersedes_run_id")), None)
+        if staged.get("supersedes_run_id") and previous is None:
+            staged.update(status="abandoned", abandoned_at=_now())
+            _write(store / staged["id"] / "request.json", json.dumps(staged, indent=2, ensure_ascii=False))
+            continue
+        if previous and staged.get("supersedes_run_id"):
+            _append_supersede_audit(store, previous, staged)
+            if previous["status"] == "awaiting_approval":
+                previous.update(
+                    status="superseded",
+                    superseded_from_status="awaiting_approval",
+                    superseded_by=staged["id"],
+                    superseded_at=_now(),
+                )
+                _write(store / previous["id"] / "request.json", json.dumps(previous, indent=2, ensure_ascii=False))
+        staged["status"] = "awaiting_approval"
+        _write(store / staged["id"] / "request.json", json.dumps(staged, indent=2, ensure_ascii=False))
+        requests = [staged if item["id"] == staged["id"] else item for item in requests]
+        if previous:
+            previous["status"] = "superseded"
+            previous["superseded_by"] = staged["id"]
+
+    pending = [request for request in requests if request["status"] == "awaiting_approval"]
+    if len(pending) > 1:
+        replacement = pending[-1]
+        _supersede_lineage_requests(store, lineage_id, replacement)
+
+
+def reconcile_all_lineages(store: Path) -> None:
+    """Recover interrupted file-based replacements before serving reads or decisions."""
+    grouped: dict[str, list[dict]] = {}
+    for request in _list_requests_raw(store):
+        lineage_id = request.get("lineage_id", request["id"])
+        grouped.setdefault(lineage_id, []).append(request)
+    for lineage_id, requests in grouped.items():
+        pending_count = sum(request["status"] == "awaiting_approval" for request in requests)
+        if pending_count <= 1 and not any(request["status"] == "preparing" for request in requests):
+            continue
+        with lineage_guard(store, lineage_id):
+            _reconcile_lineage_locked(store, lineage_id)
+
+
+def reconcile_lineage(store: Path, lineage_id: str) -> None:
+    with lineage_guard(store, lineage_id):
+        _reconcile_lineage_locked(store, lineage_id)
 
 
 def find_request(store: Path, id_prefix: str) -> dict:
@@ -103,6 +308,26 @@ def find_request(store: Path, id_prefix: str) -> dict:
 
 
 def decide(
+    store: Path,
+    id_prefix: str,
+    decision: str,
+    by: str,
+    comment: str = "",
+    accepted: tuple[str, ...] = (),
+    today: date | None = None,
+    valid_until: str = "",
+) -> dict:
+    """Record a decision under the same lineage lock used for superseding."""
+    request = find_request(store, id_prefix)
+    lineage_id = request.get("lineage_id") or request["id"]
+    with lineage_guard(store, lineage_id):
+        _reconcile_lineage_locked(store, lineage_id)
+        return _decide_locked(
+            store, id_prefix, decision, by, comment, accepted, today=today, valid_until=valid_until
+        )
+
+
+def _decide_locked(
     store: Path,
     id_prefix: str,
     decision: str,
@@ -172,6 +397,14 @@ def decide(
 def is_approval_valid(store: Path, id_prefix: str) -> bool:
     """False as soon as the approved document differs from what was approved."""
     request = find_request(store, id_prefix)
+    lineage_id = request.get("lineage_id") or request["id"]
+    with lineage_guard(store, lineage_id):
+        _reconcile_lineage_locked(store, lineage_id)
+        request = find_request(store, id_prefix)
+        return _is_approval_valid_locked(store, request)
+
+
+def _is_approval_valid_locked(store: Path, request: dict) -> bool:
     approved = store / request["id"] / "approved.md"
     return (
         request["status"] == "approved"

@@ -19,6 +19,8 @@ async function apiKey() {
 // Exact paths only: a diagnostics check is never chosen by the caller, so there are no IDs here.
 const readRoutes = /^\/(?:runs(?:\/[\da-f-]{36}(?:\/proposal)?)?|diagnostics)$/i;
 const writeRoutes = /^\/(?:transcriptions|runs(?:\/[\da-f-]{36}\/(?:retry|approval|contract))?|diagnostics\/deep)$/i;
+const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
+const RETRY_ROUTE = /^\/runs\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/retry$/;
 const diagnosticsRoutes = new Set(["/diagnostics", "/diagnostics/deep"]);
 const localOrigins = ["http://localhost:3000", "http://127.0.0.1:3000"];
 
@@ -76,11 +78,18 @@ async function proxy(request: Request) {
   const post = request.method === "POST";
   if (!(post ? writeRoutes : readRoutes).test(path)) return error(404, "Unknown API route.");
 
+  const supportsIdempotencyKey = post && (path === "/runs" || RETRY_ROUTE.test(path));
+  const idempotencyKey = supportsIdempotencyKey ? request.headers.get("idempotency-key") : null;
+  if (idempotencyKey !== null && !UUID.test(idempotencyKey)) {
+    return error(400, "Idempotency-Key must be a UUID.");
+  }
+
   const key = await apiKey();
   if (!key) return error(503, "Set SCOPEPILOT_API_KEY in the repository root .env.");
   const headers = new Headers({ "X-API-Key": key });
   const type = request.headers.get("content-type");
   if (post && type) headers.set("Content-Type", type);
+  if (idempotencyKey !== null) headers.set("Idempotency-Key", idempotencyKey);
 
   try {
     const target = new URL(process.env.SCOPEPILOT_API_URL || "http://127.0.0.1:8000");

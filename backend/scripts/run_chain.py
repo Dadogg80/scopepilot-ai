@@ -5,6 +5,7 @@ import json
 import sys
 from datetime import date, datetime
 from pathlib import Path
+from uuid import uuid4
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
@@ -33,14 +34,16 @@ def main() -> int:
     project = arguments.project or ("" if arguments.audio else "Customer portal")
 
     traced = telemetry.configure()
+    run_id = str(uuid4())
     try:
         meeting = as_text(transcribe(arguments.audio)) if arguments.audio else mockdata.golden_transcript()
         result = run_chain(
             meeting,
+            run_id=run_id,
             start_date=arguments.start_date,
             customer_name=customer,
             project_name=project,
-            proposal_version=approvals.next_version(ROOT / "runs" / "approvals", customer, project),
+            proposal_version=approvals.next_version(ROOT / "runs" / "approvals", run_id),
         )
     except Exception as error:
         print(describe_error(error))
@@ -55,6 +58,7 @@ def main() -> int:
 
     proposal = result.get("proposal", {})
     if "document" in proposal:
+        result["lineage_id"] = run_id
         approvals.create_request(runs / "approvals", result)
 
     meeting, scope = result["meeting_intelligence"], result["scope_requirements"]

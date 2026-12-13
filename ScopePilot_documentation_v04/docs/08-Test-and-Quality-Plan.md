@@ -104,6 +104,31 @@ Settings UI regression scenarios:
 | Diagnostic export | Only sanitized diagnostics and session events are included; no credentials, customer data or raw provider errors |
 | Responsive and accessible UI | Review desktop, mobile, light, dark, keyboard access and error states |
 
+Task 04 acceptance scenarios (expected behavior; execution status is not asserted here):
+
+| Scenario | Expected result |
+| --- | --- |
+| Meeting draft recovery | Customer/project metadata, transcript, selected language, guide progress and available audio segments restore from the same browser's IndexedDB |
+| PCM checkpoint reconstruction | Contiguous approximately two-second PCM16 segments reconstruct as WAV; missing/corrupt segments produce a visible recoverable error rather than invented audio |
+| Browser storage unavailable, full or evicted | Save/recovery failure is visible; no guarantee of retention is implied and no automatic expiry is claimed |
+| Browser or tab terminates during recording | Previously committed segments may be recoverable, but active recording cannot resume |
+| Leave, back or navigate with an unfinished meeting | Best-effort warnings are shown where supported; they are not treated as a data-preservation guarantee |
+| Discard local meeting | Explicit discard removes its browser-local draft and saved audio; failure is reported |
+| Submit meeting and clean up | Local data is retained unless `POST /runs` succeeds and `GET /runs/{id}` confirms both run ID and transcript; readback or deletion failure leaves recoverable local data where possible |
+| Guide languages, progress and mobile view | English and Norwegian each show all 21 questions and progress; mobile users can switch between guide and transcript/recording; guide ticks are not sent to agents |
+| Recording consent evidence | The checkbox gates capture but is not presented or stored as durable, individual consent evidence; any evidence requirement remains a separate reviewed workflow |
+| Retry lineage and version history | A retry inherits explicit lineage, parent/sequence metadata is consistent, history is oldest first, and names are not used to group runs |
+| Optional create idempotency key | Same lowercase UUID and same normalized payload return the same accepted run metadata; changed payload with that key returns HTTP 409; no key preserves legacy behavior |
+| Create and retry idempotency | Same canonical lowercase UUID and normalized payload return the original HTTP 202 metadata even after completion; changed payload returns HTTP 409. Retry identity includes its source run and inherited options; omitted keys retain prior behavior |
+| Retry-key browser mapping | A separate IndexedDB store maps SHA-256(source run ID + effective transcript) to a canonical UUID and fingerprint using one read-write transaction. It contains no transcript/customer fields, never uses localStorage, and survives lost responses/completion for replay. If IndexedDB fails, the POST is blocked with a visible error |
+| Concurrent retry in one lineage | Competing reruns return HTTP 409 without silently replacing a pending proposal |
+| Replacement staging and recovery | Only a prior `awaiting_approval` proposal is superseded after replacement staging; approved and `needs_revision` records/audits/documents remain unchanged; the chain result is persisted before proposal creation and startup recovers faults immediately before/after request creation |
+| Live worker during startup | Startup fails queued/running work only when its advisory lock is not held; stale empty/malformed lock marker files are harmless |
+| Structured transcript-location candidates (04B) | For a blocked proposal, only generated-proposal `forbidden wording: {repr(phrase)}` findings whose exact phrase also occurs in the stored input transcript produce a `proposal_wording_match` candidate. Include all exact transcript occurrences as 0-based half-open JavaScript UTF-16 offsets; group duplicate validator phrases. Other blocker types and unmatched phrases have no structured location. Similar wording is not an exact match, and a match is not proof of causation |
+| Advisory file locks and recovery | Cross-process local `fcntl.flock` tests pass and protect lineage/idempotency operations. Shared Azure Files locking remains unverified and is a deployment QA gate, not a cross-replica guarantee |
+
+Task 04 validation: repository-standard `.venv/bin/python -m pytest -q` passed (180 passed, 1 deselected; the default run excludes the live LLM test). Backend compileall passed. The frontend suite passed (16 files, 152 tests), and frontend typecheck passed. `git diff --check` passed. These changes remain local/uncommitted and are not deployed. Shared Azure Files lock semantics remain unverified and are a deployment QA gate.
+
 ## 4. GenAIOps and observability
 
 The solution shall support tracing of agent runs, tool calls and dependencies.

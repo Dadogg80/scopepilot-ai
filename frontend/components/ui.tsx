@@ -8,6 +8,7 @@ const STATUS: Record<string, [string, string]> = {
   approved: ["Approved", "bg-ok-bg text-ok"],
   ready: ["Finished", "bg-ok-bg text-ok"],
   needs_revision: ["Needs revision", "bg-warn-bg text-warn"],
+  superseded: ["Superseded", "bg-paper text-muted"],
   blocked: ["Blocked", "bg-bad-bg text-bad"],
   failed: ["Failed", "bg-bad-bg text-bad"],
   green: ["Green margin", "bg-ok-bg text-ok"],
