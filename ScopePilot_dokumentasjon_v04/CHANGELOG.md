@@ -173,6 +173,10 @@ Agreed with the owner and incorporated in `02`–`09`, the agent files and `mock
 
 - Timeline rows are computed from the phase dates, whole-project phases are not listed as milestones, and the team table shows each role's share of the work (sums to 100 %). The golden case starts on 2027-01-04 by default.
 
+## FastAPI layer (13 December)
+
+- A local API for runs, proposals, approval and contract drafts (ADR-074, proposed). No login; 127.0.0.1 only.
+
 ## Language and file names (12 December, owner's instruction)
 
 All documentation shall be in English. The whole V4 package has been translated, and `ENDRINGSLOGG-V4.md` has been renamed to `CHANGELOG.md`. The document files now have English names:

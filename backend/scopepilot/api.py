@@ -1,0 +1,238 @@
+"""Local, single-user API on top of the chain and the approval step (ADR-062).
+
+State is files under runs/ (ADR-055). There is no login: run it on 127.0.0.1 only.
+Requests from other hosts or web origins are refused, so that a web page open in
+the browser cannot start runs or approve proposals.
+
+    uvicorn scopepilot.api:app --app-dir backend --host 127.0.0.1 --port 8000
+"""
+
+from __future__ import annotations
+
+import json
+import os
+import shutil
+import tempfile
+from contextlib import asynccontextmanager
+from datetime import date, datetime, timezone
+from pathlib import Path
+from uuid import UUID, uuid4
+
+from fastapi import BackgroundTasks, FastAPI, File, Form, HTTPException, Request, UploadFile
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.middleware.trustedhost import TrustedHostMiddleware
+from fastapi.responses import JSONResponse
+from pydantic import BaseModel
+
+from . import approvals, progress, telemetry
+from .agents.foundry_client import describe_error
+from .contract import create_contract
+from .orchestrator import run_chain
+from .pricing_tool import MARKETS
+from .transcription import as_text, transcribe
+
+RUNS = Path(__file__).resolve().parents[2] / "runs"
+ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+
+def _state_file(run_id: str) -> Path:
+    try:
+        return RUNS / "api" / f"{UUID(run_id)}.json"
+    except ValueError:
+        raise HTTPException(404, "Unknown run") from None
+
+
+def _save(state: dict) -> None:
+    path = _state_file(state["id"])
+    path.parent.mkdir(parents=True, exist_ok=True)
+    temporary = path.with_suffix(".tmp")
+    temporary.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
+    os.replace(temporary, path)
+
+
+def _load(run_id: str) -> dict:
+    path = _state_file(run_id)
+    if not path.exists():
+        raise HTTPException(404, "Unknown run")
+    return json.loads(path.read_text(encoding="utf-8"))
+
+
+def _execute(state: dict, transcript: str, audio: Path | None, options: dict) -> None:
+    def follow(name: str, status: str) -> None:
+        steps = [s for s in state["steps"] if s["name"] != name]
+        state["steps"] = steps + [{"name": name, "status": status}]
+        _save(state)
+
+    state["status"] = "running"
+    _save(state)
+    try:
+        with progress.listen(follow):
+            if audio:
+                with progress.step("transcription"):
+                    transcript = as_text(transcribe(audio))
+            customer, project = options["customer_name"], options["project_name"]
+            result = run_chain(
+                transcript,
+                run_id=state["id"],
+                proposal_version=approvals.next_version(RUNS / "approvals", customer, project),
+                **options,
+            )
+        if result.get("proposal", {}).get("status") == "draft":
+            approvals.create_request(RUNS / "approvals", result)
+        state.update(status=result["status"], result=result)
+    except Exception as error:
+        state.update(status="failed", error=describe_error(error))
+    finally:
+        if audio:
+            shutil.rmtree(audio.parent, ignore_errors=True)
+        _save(state)
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    telemetry.configure()
+    # A run cannot survive a restart; say so instead of showing it as running.
+    for path in (RUNS / "api").glob("*.json"):
+        state = json.loads(path.read_text(encoding="utf-8"))
+        if state["status"] in ("queued", "running"):
+            _save({**state, "status": "failed", "error": "The server stopped during the run"})
+    yield
+    telemetry.flush()
+
+
+app = FastAPI(title="ScopePilot AI", lifespan=lifespan)
+
+
+@app.middleware("http")
+async def only_known_origins(request: Request, call_next):
+    origin = request.headers.get("origin")
+    own = f"{request.url.scheme}://{request.url.netloc}"
+    if request.method not in ("GET", "HEAD", "OPTIONS") and origin and origin not in [*ORIGINS, own]:
+        return JSONResponse({"detail": "Origin not allowed"}, status_code=403)
+    return await call_next(request)
+
+
+app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
+
+
+@app.get("/health")
+def health() -> dict:
+    return {"status": "ok"}
+
+
+@app.post("/runs", status_code=202)
+def start_run(
+    background: BackgroundTasks,
+    transcript: str = Form(""),
+    audio: UploadFile | None = File(None),
+    customer_name: str = Form(""),
+    project_name: str = Form(""),
+    market: str = Form("ES-IT"),
+    start_date: date | None = Form(None),
+) -> dict:
+    if bool(transcript.strip()) == bool(audio):
+        raise HTTPException(422, "Send either a transcript or an audio file")
+    if market not in MARKETS:
+        raise HTTPException(422, f"market must be one of {', '.join(MARKETS)}")
+    saved = None
+    if audio:
+        saved = Path(tempfile.mkdtemp()) / f"audio{Path(audio.filename or '').suffix[:8]}"
+        with saved.open("wb") as target:
+            shutil.copyfileobj(audio.file, target)
+
+    state = {
+        "id": str(uuid4()),
+        "status": "queued",
+        "created_at": datetime.now(timezone.utc).isoformat(timespec="seconds"),
+        "steps": [],
+        "result": None,
+        "error": None,
+    }
+    _save(state)
+    options = {
+        "market": market,
+        "start_date": start_date,
+        "customer_name": customer_name.strip(),
+        "project_name": project_name.strip(),
+    }
+    background.add_task(_execute, state, transcript, saved, options)
+    return {"run_id": state["id"]}
+
+
+@app.get("/runs/{run_id}")
+def get_run(run_id: str) -> dict:
+    """The owner's view, including internal figures."""
+    state = _load(run_id)
+    try:
+        state["approval_status"] = approvals.find_request(RUNS / "approvals", state["id"])["status"]
+    except approvals.ApprovalError:
+        state["approval_status"] = None
+    return state
+
+
+@app.get("/runs/{run_id}/proposal")
+def get_proposal(run_id: str) -> dict:
+    """The customer view only."""
+    request = _request(run_id)
+    approved = approvals.is_approval_valid(RUNS / "approvals", request["id"])
+    document = request["document"]
+    if approved:
+        document = (RUNS / "approvals" / request["id"] / "approved.md").read_text(encoding="utf-8")
+    return {
+        "status": request["status"],
+        "approved": approved,
+        "version": request["version"],
+        "valid_until": request["valid_until"],
+        "required_acknowledgements": [item["code"] for item in request["required_acknowledgements"]],
+        "document": document,
+    }
+
+
+class Approval(BaseModel):
+    decision: str  # approve, reject or request_changes
+    by: str
+    comment: str = ""
+    accept: list[str] = []
+    valid_until: str = ""
+
+
+@app.post("/runs/{run_id}/approval")
+def decide(run_id: str, approval: Approval) -> dict:
+    request = _request(run_id)
+    try:
+        updated = approvals.decide(
+            RUNS / "approvals",
+            request["id"],
+            approval.decision,
+            approval.by,
+            approval.comment,
+            tuple(approval.accept),
+            valid_until=approval.valid_until,
+        )
+    except approvals.ApprovalError as error:
+        raise HTTPException(409, str(error)) from None
+    return {"status": updated["status"], "valid_until": updated["valid_until"]}
+
+
+class Contract(BaseModel):
+    customer_org_no: str = ""
+    customer_address: str = ""
+
+
+@app.post("/runs/{run_id}/contract")
+def contract(run_id: str, details: Contract) -> dict:
+    request = _request(run_id)
+    try:
+        path = create_contract(RUNS / "approvals", request["id"], details.customer_org_no, details.customer_address)
+    except approvals.ApprovalError as error:
+        raise HTTPException(409, str(error)) from None
+    return {"status": "draft, requires legal review", "document": path.read_text(encoding="utf-8")}
+
+
+def _request(run_id: str) -> dict:
+    state = _load(run_id)
+    try:
+        return approvals.find_request(RUNS / "approvals", state["id"])
+    except approvals.ApprovalError:
+        raise HTTPException(404, "This run has no proposal") from None

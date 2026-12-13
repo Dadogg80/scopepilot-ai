@@ -29,9 +29,10 @@ def run_chain(
     customer_name: str = "",
     project_name: str = "",
     proposal_version: str = "1",
+    run_id: str = "",
 ) -> dict:
     """Run the agents. A proposal is drafted only when both names are given."""
-    run_id = str(uuid4())
+    run_id = run_id or str(uuid4())
     with telemetry.span("scopepilot.run_chain", {"run.id": run_id}) as current:
         with telemetry.token_totals(current):
             result = {"run_id": run_id, **_run_steps(transcript, market, start_date or next_monday(date.today()))}

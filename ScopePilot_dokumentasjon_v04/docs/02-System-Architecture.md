@@ -737,3 +737,7 @@ The system architecture shall be considered sufficiently demonstrated for the MV
 10. Agent runs, tool calls and errors can be traced through observability.
 11. A complete synthetic customer workflow can be carried out from customer meeting to proposal draft.
 12. A later project phase can be created with reuse of relevant history.
+
+## MVP API (13 December 2026)
+
+`backend/scopepilot/api.py` (ADR-062, ADR-074): `GET /health`, `POST /runs` (transcript or audio; returns `run_id`), `GET /runs/{id}` (steps and results, internal view), `GET /runs/{id}/proposal` (customer view only), `POST /runs/{id}/approval` and `POST /runs/{id}/contract`. It calls the same chain and approval functions as the scripts.

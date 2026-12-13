@@ -12,7 +12,7 @@ from azure.ai.projects import AIProjectClient
 from azure.core.exceptions import ClientAuthenticationError
 from azure.identity import AzureCliCredential
 
-from .. import telemetry
+from .. import progress, telemetry
 from ..config import setting
 from ..estimate_checks import EstimateError
 from ..proposal import ProposalError
@@ -38,7 +38,7 @@ def call_agent(agent_name: str, input: str | dict, tools: dict[str, Callable] | 
         raise AgentError("Missing in .env: FOUNDRY_PROJECT_ENDPOINT. Check the spelling against .env.example.")
     content = input if isinstance(input, str) else json.dumps(input, ensure_ascii=False)
 
-    with telemetry.span("agent.call", {"agent.name": agent_name}) as current:
+    with progress.step(agent_name), telemetry.span("agent.call", {"agent.name": agent_name}) as current:
         with (
             AzureCliCredential() as credential,
             AIProjectClient(endpoint=endpoint, credential=credential, allow_preview=True) as project,
