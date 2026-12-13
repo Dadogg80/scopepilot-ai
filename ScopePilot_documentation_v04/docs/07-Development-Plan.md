@@ -8,6 +8,30 @@
 
 Development shall be carried out incrementally. Each milestone shall result in working, testable functionality.
 
+## Current engineering handoff — Task 06 (14 December 2026)
+
+**Resume here in the next development session.** Tasks 03–05 were reported implemented and tested. The latest deployment preflight confirmed source commit `1e49d8e7f648433ed8a409c5860c9c9cb5e87c09` on local and remote main. Backend deployment was stopped at the mandatory storage safety gate. No new image was built, pushed or deployed during that preflight. The last reported active Azure revision is `ca-scopepilot-api--0000006`, using image `task02b-6db1ff6`. Verify actual Git, Vercel and Azure state and the latest Copilot report on resumption; these are historical reported findings, not a fresh live inspection.
+
+| Task | Status | Remaining work |
+| --- | --- | --- |
+| 06A.1 – Azure Files locking | Blocking deployment at last report | Verify `fcntl.flock` semantics on the actual SMB mount with `nobrl`, including independent processes/clients, overlapping revisions, termination and lock release. Use isolated synthetic files. Evaluate minimal safe alternatives; obtain owner approval before changing infrastructure. |
+| 06A – Backend production deployment | Blocked at last report | Once the storage gate is resolved, verify source, build a Linux/AMD64 image, push to existing ACR and deploy to existing ACA with owner authorization. Verify image digest, revision, traffic, rollback, persistence, health, diagnostics and Vercel compatibility. |
+| 06B – Foundry agent instructions and evaluation | Pending | Review and synchronize Task 05 instruction addenda and any necessary schema changes after owner authorization. Run authorized synthetic evaluations of clarification continuity, deduplication, justified reopening, convergence and safe reuse/invalidation of agent outputs. Preserve runtime models and all approval, financial and quality gates. |
+| 06C – Final QA, security and production acceptance | Pending | Complete remaining release gates, full regression tests, security/privacy review, coordinated production verification and V4 documentation. |
+
+### Remaining release gates
+
+- Verify shared-storage locking in the actual Azure deployment configuration. The last reported configuration was single-revision mode, 0–1 replicas, Azure Files mounted at `/app/runs` with `nobrl`, and zero replicas at preflight; no shared-mount lock probe was executed. Do not treat a replica limit as proof of safe locking.
+- Inspect existing duplicate pending approvals read-only, establish trustworthy lineage and prepare a reconciliation dry run. Obtain owner approval before modifying production records. Preserve approved proposals, documents and audit history.
+- Review privacy and retention of local meeting drafts/audio, explicit discard and cleanup, browser storage failures, and the distinction between owner recording-consent confirmation and individual participant consent. Agree the retention policy with the owner.
+- Test recording/navigation safeguards, autosave, recoverable audio and transcription retry on a physical mobile device. Verify persistence separately across a backend restart.
+- Complete Foundry metadata pagination and agent/model diagnostics. Review accessibility, contrast, keyboard and screen-reader behavior, and the reported jsdom navigation warning.
+- Run full backend/frontend regression suites, TypeScript checks and production build; complete code, security, data-integrity and UX reviews. Verify coordinated frontend/backend/Foundry compatibility using synthetic data only.
+
+**Reported test baseline:** Task 05: 237 backend tests passed (1 deselected), 158 frontend tests passed, TypeScript and production build passed. Task 06A repeated the backend suite successfully. No live Foundry evaluation was performed and deployed Foundry instructions were not changed.
+
+**Continuation rules:** Read AGENTS.md and the latest deployment report first. Verify actual state before repeating completed work. Do not introduce PostgreSQL, Prisma, IaC or new Azure resources. Do not change runtime models, approve proposals, mutate production records or run paid inference without the applicable owner authorization. Do not bypass the storage safety gate. This handoff is documentation only and does not authorize execution.
+
 ## MVP plan (12 December 2026, takes precedence over the milestones)
 
 The MVP is for one user, runs locally and is not enterprise. PostgreSQL, Entra ID and Container Apps are deferred until they are needed, and JSON/files are enough. Foundry is already set up with GPT-4.1 mini, so there is no "test Foundry" step.
