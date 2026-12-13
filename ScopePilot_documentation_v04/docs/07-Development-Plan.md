@@ -10,27 +10,59 @@ Development shall be carried out incrementally. Each milestone shall result in w
 
 ## Current engineering handoff — Task 06 (14 December 2026)
 
-**Resume here in the next development session.** Tasks 03–05 were reported implemented and tested. The latest deployment preflight confirmed source commit `1e49d8e7f648433ed8a409c5860c9c9cb5e87c09` on local and remote main. Backend deployment was stopped at the mandatory storage safety gate. No new image was built, pushed or deployed during that preflight. The last reported active Azure revision is `ca-scopepilot-api--0000006`, using image `task02b-6db1ff6`. Verify actual Git, Vercel and Azure state and the latest Copilot report on resumption; these are historical reported findings, not a fresh live inspection.
+**Resume here in the next development session.** Tasks 04 and 05 are included in source commit `9040536ad066f60ea589a50baadcfb37c9737961`, which matched local `HEAD`, `origin/main`, and GitHub `main` during Task 06A. The full backend suite passed (237 passed, 1 deselected). A Linux/AMD64 image was pushed to the existing ACR as `scopepilotacr.azurecr.io/scopepilot-api:git-9040536ad066f60ea589a50baadcfb37c9737961`, digest `sha256:4d939f8f3ff1f5a907b8b1eb1985800df555b5c75195a5e308dd9af0a78c626c`.
 
-| Task | Status | Remaining work |
+Task 06A deployed revision `ca-scopepilot-api--0000007`; it is Healthy with 100% traffic, and direct `/health` returned `{"status":"ok"}`. The deployment retained system-assigned Managed Identity, `RUNS_DIR=/app/runs`, the existing Azure Files `runs` share mounted with `nobrl`, and the 0–1 replica limit. The previous revision `ca-scopepilot-api--0000006` remains available but inactive with zero replicas. Authenticated diagnostics GET and bounded deep POST succeeded through the Vercel production proxy. Azure Files diagnostics passed its synthetic temporary-file probe. Managed Identity and Foundry metadata checks remain `unknown`; no agent inference was run.
+
+The read-only production record manifest matched before and after deployment (`be314caf3669dbd63966c272236a7310b2f6a09acb0da50b33a564aaeb5fd0d9`): four run records (three awaiting approval, one blocked), three awaiting-approval requests, and no startup-recovery candidates, preparing requests, or duplicate pending lineages. No approval or production record was changed.
+
+**Cutover caveat:** Ingress was disabled and the old revision was deactivated before the image update. ACA nevertheless briefly brought up both revisions after that update. Ingress remained disabled; both revisions were then stopped and only revision 0000007 was activated. The final state is one running new-revision replica and a stopped old revision, and the record manifest is unchanged. This verifies the final state and data preservation, but not a guaranteed no-overlap rollout procedure. Determine and verify a reliable stop-before-start ACA procedure before the next deployment; do not claim that the image-update operation itself prevents overlapping writers.
+
+The owner accepted the single-user MVP architecture: retain the 0–1 scale and `nobrl`, use a controlled single-writer deployment with short downtime, and defer distributed locking until multi-client or multi-replica operation is required. The same-client synthetic `flock` contention and process-termination release probe passed; it is not evidence of cross-client locking. BL-07 tracks future distributed-locking support.
+
+| Phase | Status | Remaining work |
 | --- | --- | --- |
-| 06A.1 – Azure Files locking | Blocking deployment at last report | Verify `fcntl.flock` semantics on the actual SMB mount with `nobrl`, including independent processes/clients, overlapping revisions, termination and lock release. Use isolated synthetic files. Evaluate minimal safe alternatives; obtain owner approval before changing infrastructure. |
-| 06A – Backend production deployment | Blocked at last report | Once the storage gate is resolved, verify source, build a Linux/AMD64 image, push to existing ACR and deploy to existing ACA with owner authorization. Verify image digest, revision, traffic, rollback, persistence, health, diagnostics and Vercel compatibility. |
-| 06B – Foundry agent instructions and evaluation | Pending | Review and synchronize Task 05 instruction addenda and any necessary schema changes after owner authorization. Run authorized synthetic evaluations of clarification continuity, deduplication, justified reopening, convergence and safe reuse/invalidation of agent outputs. Preserve runtime models and all approval, financial and quality gates. |
-| 06C – Final QA, security and production acceptance | Pending | Complete remaining release gates, full regression tests, security/privacy review, coordinated production verification and V4 documentation. |
+| 06A – Backend production deployment | **Deployed with rollout-procedure caveat** | Revision 0000007 is live. Before the next rollout, prove that ACA can stop all old writers before starting the replacement; preserve the current 0–1 limit and rollback revision. |
+| 06B – Foundry agent instructions and evaluation | Pending | Review/synchronize Task 05 instruction addenda only after owner authorization. Run authorized synthetic clarification evaluations; do not change runtime models or invoke paid inference without separate authorization. |
+| 06C – Final QA, security and production acceptance | Pending | Complete remaining release gates, full regression suites, security/privacy review, coordinated production verification and owner acceptance. |
 
 ### Remaining release gates
 
-- Verify shared-storage locking in the actual Azure deployment configuration. The last reported configuration was single-revision mode, 0–1 replicas, Azure Files mounted at `/app/runs` with `nobrl`, and zero replicas at preflight; no shared-mount lock probe was executed. Do not treat a replica limit as proof of safe locking.
+- Harden and document the stop-before-start ACA procedure before the next deployment; the image update briefly started both revisions even though the old one had been deactivated. Do not scale above one replica or allow overlapping writers.
+- Distributed Azure Files locking is deferred until multi-client or multi-replica operation is required. The single-client `flock` probe is not a cross-client guarantee.
 - Inspect existing duplicate pending approvals read-only, establish trustworthy lineage and prepare a reconciliation dry run. Obtain owner approval before modifying production records. Preserve approved proposals, documents and audit history.
-- Review privacy and retention of local meeting drafts/audio, explicit discard and cleanup, browser storage failures, and the distinction between owner recording-consent confirmation and individual participant consent. Agree the retention policy with the owner.
+- Review privacy and retention of local meeting drafts/audio, explicit discard and cleanup, browser storage failures, and the distinction between owner recording-consent confirmation and individual participant consent. The proposed seven-day retention policy is pending owner approval; no retention policy is approved or implemented.
 - Test recording/navigation safeguards, autosave, recoverable audio and transcription retry on a physical mobile device. Verify persistence separately across a backend restart.
 - Complete Foundry metadata pagination and agent/model diagnostics. Review accessibility, contrast, keyboard and screen-reader behavior, and the reported jsdom navigation warning.
 - Run full backend/frontend regression suites, TypeScript checks and production build; complete code, security, data-integrity and UX reviews. Verify coordinated frontend/backend/Foundry compatibility using synthetic data only.
 
-**Reported test baseline:** Task 05: 237 backend tests passed (1 deselected), 158 frontend tests passed, TypeScript and production build passed. Task 06A repeated the backend suite successfully. No live Foundry evaluation was performed and deployed Foundry instructions were not changed.
+**Reported test baseline:** Task 05 and Task 06A backend validation: 237 passed, 1 deselected; Task 05 frontend suite: 158 tests passed, TypeScript and production build passed. Task 06A.1 file-lock/recovery regressions: 4 passed, 27 deselected. Task 06A verified Linux/AMD64 image metadata, ACR digest, live health, Vercel diagnostics proxy, Azure Files temporary-file probe and unchanged production record hashes. Deep Managed Identity/Foundry metadata checks remain unknown. No Foundry instruction synchronization or paid inference was performed.
 
-**Continuation rules:** Read AGENTS.md and the latest deployment report first. Verify actual state before repeating completed work. Do not introduce PostgreSQL, Prisma, IaC or new Azure resources. Do not change runtime models, approve proposals, mutate production records or run paid inference without the applicable owner authorization. Do not bypass the storage safety gate. This handoff is documentation only and does not authorize execution.
+**Continuation rules:** Read AGENTS.md and verify actual Azure, Vercel and Git state before repeating completed work. Do not introduce PostgreSQL, Prisma, IaC or new Azure resources. Do not change runtime models, approve proposals, reconcile production records, synchronize Foundry instructions or run paid inference without the applicable owner authorization. Keep the existing mount and replica limit. Do not deploy again until the no-overlap ACA stop-before-start procedure is verified. This handoff is documentation only and does not authorize additional execution.
+
+### Registered backlog
+
+Priority is a proposed ordering for owner review: P0 is a production-acceptance or data-integrity gate; P1 is required quality/functionality; P2 is follow-up validation or improvement; P3 is deferred future capability.
+
+| ID | Origin | Priority | Status | Backlog item and acceptance criteria |
+| --- | --- | --- | --- | --- |
+| BL-01 | Task 01 | P1 | Pending | Verify backend persistence independently across a restart; synthetic run and approval artifacts remain unchanged and readable afterward. |
+| BL-02 | Task 02 | P1 | Pending | Complete Foundry agent metadata pagination and model/deployment verification; required inventory is verified without inference. |
+| BL-03 | Task 02 | P2 | Pending | Review least-privilege Azure, ACR, Docker and Application Insights diagnostics; required checks work without broad roles or exposing secrets. |
+| BL-04 | Task 02 | P2 | Pending | Bound potentially hanging Azure Files diagnostics; a stalled operation times out and reports unknown/degraded without blocking health or cleanup. |
+| BL-05 | Task 03 | P1 | Pending | Verify Settings and System Status in production; status, error, stale and export behavior match the documented contract. |
+| BL-06 | Tasks 03–04 | P2 | Pending | Review accessibility, contrast, keyboard, screen-reader behavior and jsdom warnings; resolve verified issues and run focused regression checks. |
+| BL-07 | Task 04 | P3 | Deferred — future scaling | Before multi-client or multi-replica operation, implement and verify distributed Azure Files locking across independent clients, including crash release and contention. |
+| BL-08 | Task 04A | P0 | Pending | Inventory duplicate approvals read-only, produce a lineage-aware reconciliation proposal, and change records only after explicit owner approval with audit history preserved. |
+| BL-09 | Task 04A | P1 | Pending | Verify run lineage, approval lifecycle and dashboard metrics in production using synthetic/read-only checks; pending approvals remain unapproved. |
+| BL-10 | Task 04B | P2 | Pending | Verify blocked-transcript editing on a physical mobile device; edits, source spans and recovery work at supported viewport sizes. |
+| BL-11 | Task 04C | P2 | Pending | Verify the active interview guide on a physical mobile device; guide progress and transcript/recording views remain usable without submitting local ticks. |
+| BL-12 | Task 04D | P2 | Pending | Verify recording safeguards, autosave and recovery on physical mobile devices; navigation warnings and recoverable local data behave as documented. |
+| BL-13 | Task 04D | P1 | Pending owner approval | Decide IndexedDB privacy, retention and automatic expiry; the proposed seven-day retention policy remains unapproved until the owner records a decision. |
+| BL-14 | Task 04D | P1 | Pending | Define durable recording-consent confirmation and evidence requirements; distinguish owner capture confirmation from individual participant consent. |
+| BL-15 | Task 05 | P1 | Pending | With owner authorization, synchronize approved Foundry agent instruction/schema changes and run synthetic evaluations; preserve runtime models and approval safeguards. |
+| BL-16 | Task 05 | P1 | Pending | Validate clarification convergence, deduplication and agent-output reuse across deterministic multi-round scenarios; new material risks remain visible and stale outputs are invalidated. |
+| BL-17 | Task 06 | P0 | Pending | Complete integrated QA, security review and production acceptance; all release gates pass and the owner explicitly accepts outstanding limitations. |
 
 ## MVP plan (12 December 2026, takes precedence over the milestones)
 

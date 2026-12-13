@@ -113,7 +113,7 @@ All points that were previously unresolved have been decided (ADR-045–054 and 
 - Policy for loaded cost and avoidance of double counting.
 - Working calendars.
 - Export format for proposals.
-- Data retention periods.
+- Data retention periods. A seven-day local recording/draft retention period has been proposed, but is pending owner approval and is not an approved policy.
 - Design of synthetic fixtures.
 - Email domain and inbound details for Resend.
 - For later: local secret scanning (pre-commit hook, gitleaks). GitHub secret scanning and push protection are moved to step 0 (ADR-060).
@@ -132,9 +132,9 @@ Documentation changes shall be part of the same version control as the associate
 
 | ID | Decision | Status |
 | --- | --- | --- |
-| ADR-083 | Persist structured clarification history per explicit run lineage, send it as revision context, deduplicate conservatively, detect stalled progress, and reuse only outputs with unchanged dependencies | Implemented and committed to GitHub main; not deployed |
+| ADR-083 | Persist structured clarification history per explicit run lineage, send it as revision context, deduplicate conservatively, detect stalled progress, and reuse only outputs with unchanged dependencies | Backend implemented and deployed; Foundry instructions/schemas not synchronized |
 
-**Status:** Implemented and committed to GitHub main; not deployed.
+**Status:** Backend implementation is deployed in ACA revision `ca-scopepilot-api--0000007`; deployed Foundry instructions/schemas were not synchronized.
 
 **Context:** Task 04 lineage preserved run ancestry, but retries passed answers as unstructured transcript text. Per-run agent question IDs changed, Scope & Requirements repeated estimation checklist questions, and prior answers/decisions were not a structured input to subsequent agent calls.
 
@@ -144,6 +144,34 @@ Use deterministic agent-input fingerprints to reuse only outputs whose dependenc
 
 **Alternatives rejected:** Append answers to the transcript (loses source fidelity and makes completeness ambiguous); treat omission as resolution (silently loses legitimate risk); fuzzy-merge every similar question (can suppress distinct requirements); impose an arbitrary retry cap or auto-approve (can accept an unsafe/incomplete proposal); introduce PostgreSQL, a new Azure resource, or runtime model changes (not justified for this task).
 
-**Boundary:** The Task 05 implementation and documentation are committed to GitHub main but remain undeployed. Deployed Foundry instructions/schemas and production data were not changed. The tracked agent-instruction addenda are proposals pending owner authorization before any Foundry synchronization.
+**Boundary:** The Task 05 backend implementation and documentation are committed to GitHub main and deployed in revision `0000007`. Deployed Foundry instructions/schemas and production data were not changed. The tracked agent-instruction addenda remain proposals pending owner authorization before any Foundry synchronization.
 
-**Task 06A pre-deployment update (14 December 2026; deployment blocked):** Local `main` and GitHub `main` match at `1e49d8e7f648433ed8a409c5860c9c9cb5e87c09`. Read-only ACA inspection found `ca-scopepilot-api--0000006` Healthy with 100% traffic on `task02b-6db1ff6`, a system-assigned identity, single-revision mode, a 0–1 replica limit, and the Azure Files `runs` volume mounted at `/app/runs` with `nobrl`. Because the backend relies on `fcntl.flock` and shared Azure Files locking remains an explicit unresolved deployment gate, no image was built or pushed and no deployment was attempted. The current replica count was zero; no direct lock probe, production-record inspection, health check, or Vercel proxy check was performed. This does not change ADR-080's existing architecture or authorize changes to production data, approvals, or Foundry configuration.
+**Task 06A pre-deployment update (14 December 2026; status at that time):** Local `main` and GitHub `main` matched at `1e49d8e7f648433ed8a409c5860c9c9cb5e87c09`. Read-only ACA inspection found `ca-scopepilot-api--0000006` Healthy with 100% traffic on `task02b-6db1ff6`, a system-assigned identity, a 0–1 replica limit, and the Azure Files `runs` volume mounted at `/app/runs` with `nobrl`. Deployment was stopped pending a data-integrity decision. This is a historical preflight record; the owner subsequently accepted the single-writer MVP strategy in ADR-085, and the actual deployment is recorded below.
+
+## 5. ADR-084 — Azure Files locking limits and scale-out deferral (Task 06A.1)
+
+| ID | Decision | Status |
+| --- | --- | --- |
+| ADR-084 | Keep the current single-client, 0–1 replica operating boundary; require verified distributed locking before enabling multi-client or multi-replica writes | Historical evidence; scale-out requirement deferred under owner-approved ADR-085 |
+
+**Evidence (14 December 2026):** The existing ACA revision was woken with `/health`. On the actual `/app/runs` CIFS mount, an isolated synthetic-file probe showed that a second process was blocked while another process held `flock`, and that the lock was released after the holder was terminated. This is a single-client result only; no independent SMB client was available under the current 0–1 replica configuration. No production run or approval records were accessed or changed.
+
+**Root cause:** Microsoft documents the `nobrl` mount option as suppressing byte-range lock requests to Azure Files and limiting its lock use to single-client scenarios. Linux `flock(2)` documents that since Linux 5.5, CIFS/SMB `flock()` locks are emulated using SMB byte-range locks, while remote semantics vary by mount options and server. The successful same-client test therefore cannot establish cross-client safety while `nobrl` is present.
+
+**Future scale-out gate:** Before enabling multi-client or multi-replica writes, choose and verify a distributed-locking approach across independent SMB clients using isolated synthetic files. The existing same-client probe is not a cross-client guarantee. No mount setting or replica limit was changed for Task 06A.
+
+References: [Microsoft: Mount SMB Azure File Share on Linux](https://learn.microsoft.com/en-us/azure/storage/files/storage-how-to-use-files-linux), [Microsoft: Plan an Azure Files deployment](https://learn.microsoft.com/en-us/azure/storage/files/storage-files-planning), [Linux man-pages: `flock(2)`](https://man7.org/linux/man-pages/man2/flock.2.html).
+
+## 6. ADR-085 — Single-writer deployment operations for the MVP (Task 06A)
+
+| ID | Decision | Status |
+| --- | --- | --- |
+| ADR-085 | For the single-user MVP, retain the existing file-backed Azure Files architecture and 0–1 replica limit. Use a controlled single-writer deployment with short downtime; defer distributed locking until multi-client or multi-replica operation is required | Owner-approved architecture direction; deployed with an ACA rollout-procedure caveat |
+
+**Context:** The owner confirmed that distributed multi-client locking is not a current product requirement and accepted short deployment downtime. The existing app uses `fcntl.flock` on `/app/runs`, mounted from Azure Files with `nobrl`; the same-client synthetic-file contention and process-termination release probe passed. This does not prove cross-client locking.
+
+**Decision and boundaries:** Preserve the existing ACA app, system-assigned Managed Identity, environment, Azure Files share, `RUNS_DIR`, security controls, `nobrl`, and 0–1 replica limit. For deployment, stop old backend writers before starting the replacement; do not rely on the replica limit alone. Do not introduce a database, infrastructure, runtime model change, or Foundry instruction change. BL-07 tracks distributed-locking support for future scale-out.
+
+**Task 06A evidence:** Revision `ca-scopepilot-api--0000007` runs image `scopepilotacr.azurecr.io/scopepilot-api:git-9040536ad066f60ea589a50baadcfb37c9737961`, ACR digest `sha256:4d939f8f3ff1f5a907b8b1eb1985800df555b5c75195a5e308dd9af0a78c626c`, Healthy with 100% traffic. Revision `0000006` is stopped with zero replicas and remains available for rollback. The read-only production record manifest matched before and after deployment; no approval or run record was changed.
+
+**Operational caveat:** Although ingress was disabled and revision `0000006` had been deactivated before the image update, ACA briefly brought up both old and new revisions. Ingress remained disabled; both revisions were stopped and only `0000007` was activated. The final state is one running new-revision replica and the old revision stopped, with unchanged production record hashes. This verifies final state and record preservation, but not that the image-update operation itself guarantees no overlap. Before the next deployment, verify an ACA stop mechanism that prevents old writers from running alongside the replacement.

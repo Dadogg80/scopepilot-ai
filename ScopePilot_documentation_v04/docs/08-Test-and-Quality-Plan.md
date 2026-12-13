@@ -184,9 +184,9 @@ These are deterministic synthetic tests with mocked agent responses; they do not
 
 Implementation tests live in `backend/tests/test_clarifications.py`, `backend/tests/test_api.py`, `backend/tests/test_telemetry.py`, `frontend/components/open-questions.test.tsx`, and `frontend/lib/api.test.ts`. Final execution counts and build results are recorded below after local validation. No live Foundry evaluation is authorized by this task.
 
-**Task 05 validation:** `.venv/bin/python -m pytest -q` — 237 passed, 1 deselected; after the final API input-validation guard, `backend/tests/test_api.py` — 31 passed; `cd frontend && npm test` — 17 files, 158 tests passed; `npm run typecheck` passed; `npm run build` passed; `git diff --check` passed. No live Foundry call/evaluation was run. The changes are included in GitHub `main` at `1e49d8e7f648433ed8a409c5860c9c9cb5e87c09`; they have not been deployed. Deployed Foundry instructions, production data and infrastructure were not changed.
+**Task 05 validation:** `.venv/bin/python -m pytest -q` — 237 passed, 1 deselected; after the final API input-validation guard, `backend/tests/test_api.py` — 31 passed; `cd frontend && npm test` — 17 files, 158 tests passed; `npm run typecheck` passed; `npm run build` passed; `git diff --check` passed. No live Foundry call/evaluation was run. The changes were included in GitHub `main` at `1e49d8e7f648433ed8a409c5860c9c9cb5e87c09` and later in deployment source commit `9040536ad066f60ea589a50baadcfb37c9737961`; the backend was deployed in revision `0000007` during Task 06A. Deployed Foundry instructions and production data were not changed.
 
-## 9. Task 06A backend deployment preflight
+## 9. Task 06A backend deployment preflight (14 December 2026)
 
 | Check | Result |
 | --- | --- |
@@ -198,4 +198,38 @@ Implementation tests live in `backend/tests/test_clarifications.py`, `backend/te
 | ACR and deployment | No image was built or pushed; no ACA deployment or traffic change was made |
 | Live service and data checks | Health, Vercel proxy, diagnostics, persisted records, and rollback availability were not rechecked for this task; no production records were read or modified |
 
-**Outcome:** Stop before image build, ACR push, or ACA deployment until shared Azure Files locking safety is verified or an owner-approved data-integrity-safe deployment approach resolves the existing gate. No production approval records, Foundry instructions, runtime models, or infrastructure settings were changed.
+**Outcome at preflight:** Stop before image build, ACR push, or ACA deployment until shared Azure Files locking safety is verified or an owner-approved data-integrity-safe deployment approach resolves the existing gate. This historical gate was later superseded by the owner's single-writer MVP decision; see Task 06A actual deployment below. No production approval records, Foundry instructions, runtime models, or infrastructure settings were changed at preflight.
+
+## 10. Task 06A.1 actual Azure Files lock probe (14 December 2026)
+
+The existing revision was woken with `GET /health` (HTTP 200). Read-only ACA inspection confirmed `/app/runs` is the Azure Files CIFS mount with `nobrl`. A unique, temporary synthetic directory was created on that mount and removed after the probe; no run or approval records were accessed.
+
+| Probe | Result |
+| --- | --- |
+| Mount identity | `/app/runs` was an active CIFS mount and exposed `nobrl` in `/proc/mounts` |
+| Independent processes on this mount | A contender process was blocked while a holder process owned the `flock` |
+| Lock release after holder termination | Passed; a new process acquired the lock after the holder received SIGTERM and exited |
+| Independent SMB clients | Not tested; the current app configuration provides at most one replica/client, and no separate client was available without an infrastructure change |
+| Focused backend regressions | `backend/tests/test_api.py -k 'idempotency_file_lock or does_not_fail_run_owned_by_another_live_worker or stale_lock_file'`: 4 passed, 27 deselected |
+
+**Interpretation:** This probe verifies Linux process-level contention and cleanup on one SMB client only. Microsoft documents that `nobrl` prevents byte-range lock requests from reaching the server and is intended for single-client locking scenarios. Linux documents that `flock()` on SMB uses byte-range locks on Linux 5.5 and newer, with remote behavior dependent on mount options and server support. Therefore this probe does not establish safety across independent SMB clients. No mount setting or replica limit was changed. At the time, a two-client test had not been authorized; the owner later accepted the single-writer MVP boundary and deferred distributed locking. The ACA overlapping-revision observation during the actual deployment is recorded in section 11.
+
+References: [Microsoft: Mount SMB Azure File Share on Linux](https://learn.microsoft.com/en-us/azure/storage/files/storage-how-to-use-files-linux), [Microsoft: Plan an Azure Files deployment](https://learn.microsoft.com/en-us/azure/storage/files/storage-files-planning), [Linux man-pages: `flock(2)`](https://man7.org/linux/man-pages/man2/flock.2.html).
+
+## 11. Task 06A actual backend deployment (14 December 2026)
+
+| Check | Result |
+| --- | --- |
+| Source and tests | Local `HEAD`, `origin/main`, and GitHub `main` matched at `9040536ad066f60ea589a50baadcfb37c9737961`; Tasks 04 and 05 were included. `.venv/bin/python -m pytest -q`: 237 passed, 1 deselected |
+| Image | Built as Linux/AMD64. Tag `scopepilotacr.azurecr.io/scopepilot-api:git-9040536ad066f60ea589a50baadcfb37c9737961`; ACR digest `sha256:4d939f8f3ff1f5a907b8b1eb1985800df555b5c75195a5e308dd9af0a78c626c` |
+| ACA revision and traffic | Revision `ca-scopepilot-api--0000007` is Healthy and receives 100% traffic. The previous revision `ca-scopepilot-api--0000006` remains listed, inactive, stopped and at zero replicas for rollback |
+| Preserved configuration | System-assigned Managed Identity; existing environment-variable names; `RUNS_DIR=/app/runs`; Azure Files `runs` share mounted at `/app/runs` with `nobrl`; existing 0–1 replica limit; external HTTPS ingress on port 8000 |
+| Health and proxy | Direct ACA `GET /health` returned HTTP 200 and `{"status":"ok"}`. Production Vercel proxy diagnostics GET and deep POST returned HTTP 200. The Vercel CLI used deployment-protection bypass, so this verifies proxy/backend compatibility, not anonymous/public access behavior |
+| Deep diagnostics | Frontend, FastAPI, Azure Files temporary-file probe and Speech reachability were healthy. Managed Identity, Foundry project and agent/model metadata checks were `unknown`; no inference was run. The report aggregate remained `unknown`. App Insights ingestion was not independently verified |
+| Production records | Read-only manifests before and after deployment were identical: `be314caf3669dbd63966c272236a7310b2f6a09acb0da50b33a564aaeb5fd0d9`. Four run records (three `awaiting_approval`, one `blocked`), three `awaiting_approval` requests, zero startup-recovery candidates, zero `preparing` requests and zero duplicate pending lineages. No production record or approval was changed |
+| Single-writer cutover | Ingress was disabled; the old revision was deactivated and verified at zero replicas before the image update. ACA briefly started both old and new revisions after the update despite that deactivation. Ingress remained disabled; both were stopped and only the new revision was then activated. Final verification found the old revision stopped and one running new-revision replica. The unchanged record manifest is evidence no persisted record changed, but the overlap means the no-overlap rollout procedure itself is not yet proven |
+| Rollback | Previous revision `0000006` and its image remain available in ACA/ACR; rollback activation was not exercised to avoid restarting the old backend |
+
+**Architecture decision:** For the single-user MVP, retain `nobrl`, the 0–1 replica limit and a single-writer operational model; accept short deployment downtime. Defer distributed locking until multi-client or multi-replica operation is required. The same-client synthetic `flock` contention and lock-release probe passed, but does not prove cross-client safety. Before the next deployment, verify an ACA procedure that prevents the old revision from running alongside the replacement.
+
+No Foundry instructions, runtime models, Azure resources or production data were changed. No paid inference was performed. Earlier preflight and lock-probe sections remain historical evidence and are superseded by this actual deployment record.
