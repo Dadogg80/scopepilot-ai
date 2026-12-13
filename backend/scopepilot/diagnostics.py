@@ -21,6 +21,7 @@ import os
 import threading
 import time
 from collections.abc import Callable, Iterable
+from concurrent.futures import Future, ThreadPoolExecutor, wait
 from contextlib import suppress
 from dataclasses import asdict, dataclass, replace
 from datetime import datetime, timezone
@@ -33,7 +34,6 @@ from azure.core.exceptions import ClientAuthenticationError, HttpResponseError, 
 from azure.identity import CredentialUnavailableError, ManagedIdentityCredential
 
 from .config import setting
-from .credentials import azure_credential
 from .transcription import TranscriptionError, speech_endpoint
 
 logger = logging.getLogger("scopepilot.diagnostics")
@@ -43,11 +43,16 @@ HEALTHY, DEGRADED, UNHEALTHY, UNKNOWN, PLANNED = "healthy", "degraded", "unhealt
 ROUTINE_TTL_SECONDS = 30.0
 DEEP_TTL_SECONDS = 300.0
 DEEP_MIN_INTERVAL_SECONDS = 60.0
-PROBE_TIMEOUT_SECONDS = 5  # Speech reachability: connect and read together
-REMOTE_CONNECT_SECONDS = 3  # Foundry and identity calls: no SDK retries, short limits
-REMOTE_READ_SECONDS = 5
-MAX_AGENT_ITEMS = 300  # the metadata list stops here; more than this is reported as unknown
+# Each remote call has at most CONNECT + READ seconds, with retries disabled.
+REMOTE_CONNECT_SECONDS = 1
+REMOTE_READ_SECONDS = 2
+SPEECH_TIMEOUT = (REMOTE_CONNECT_SECONDS, REMOTE_READ_SECONDS)  # requests: (connect, read)
+AGENT_PAGE_SIZE = 100  # the documented page maximum; only the first page is read
+# The probes run together in a fixed pool. The run never waits longer than the deadline.
+DEEP_WORKERS = 5
+DEEP_DEADLINE_SECONDS = 9.5
 FOUNDRY_SCOPE = "https://ai.azure.com/.default"
+MI_NOT_CONFIGURED = "managed_identity_not_configured"
 # The nine required agents of V4 (docs/03-Agent-Architecture.md, table 01-09). Configuration cannot
 # disable them: setting() falls back to the default for an empty value.
 REQUIRED_AGENTS = (
@@ -214,14 +219,20 @@ def _routine_postgres(_: Path) -> tuple[str, str]:
 
 # Deep probes: fixed, read-only, bounded. Each one call at most.
 
-def _deep_identity(_: Path) -> tuple[str, str]:
-    """Only the managed identity of the container is used. No CLI or developer login fallback."""
+def _identity_credential() -> ManagedIdentityCredential | None:
+    """The container's managed identity, with bounded calls. No CLI or developer login is ever used."""
     if not setting("IDENTITY_ENDPOINT"):
-        return UNKNOWN, "managed_identity_not_configured"
+        return None
+    return ManagedIdentityCredential(
+        retry_total=0, connection_timeout=REMOTE_CONNECT_SECONDS, read_timeout=REMOTE_READ_SECONDS
+    )
+
+
+def _deep_identity(_: Path) -> tuple[str, str]:
+    credential = _identity_credential()
+    if credential is None:
+        return UNKNOWN, MI_NOT_CONFIGURED
     try:
-        credential = ManagedIdentityCredential(
-            retry_total=0, connection_timeout=REMOTE_CONNECT_SECONDS, read_timeout=REMOTE_READ_SECONDS
-        )
         with credential:
             credential.get_token(FOUNDRY_SCOPE)
     except Exception as error:
@@ -233,8 +244,11 @@ def _deep_foundry(_: Path) -> tuple[str, str]:
     endpoint = setting("FOUNDRY_PROJECT_ENDPOINT")
     if not endpoint:
         return UNKNOWN, NOT_CONFIGURED
+    credential = _identity_credential()
+    if credential is None:
+        return UNKNOWN, MI_NOT_CONFIGURED
     try:
-        with azure_credential() as credential, _project(endpoint, credential) as project:
+        with credential, _project(endpoint, credential) as project:
             next(iter(project.agents.list(limit=1, **_remote_options())), None)  # metadata read only
     except Exception as error:
         return _classify(error), "agent_metadata_list"
@@ -242,24 +256,24 @@ def _deep_foundry(_: Path) -> tuple[str, str]:
 
 
 def _deep_agents(_: Path) -> tuple[str, str]:
-    """One metadata list for all nine agents, then one deployment lookup. Nothing is started."""
+    """One agent-list page (at most 100 agents) and one deployment lookup. Nothing is started."""
     endpoint = setting("FOUNDRY_PROJECT_ENDPOINT")
     deployment = setting("MODEL_DEPLOYMENT_NAME")
     if not endpoint or not deployment:
         return UNKNOWN, NOT_CONFIGURED
+    credential = _identity_credential()
+    if credential is None:
+        return UNKNOWN, MI_NOT_CONFIGURED
     required = {setting(variable, default) for variable, default in REQUIRED_AGENTS}
     try:
-        with azure_credential() as credential, _project(endpoint, credential) as project:
-            seen: set[str] = set()
-            count = 0
-            for agent in project.agents.list(limit=100, **_remote_options()):
-                count += 1
-                seen.add(agent.name)
-                if required <= seen:
-                    break
-                if count >= MAX_AGENT_ITEMS:
-                    return UNKNOWN, "agent_list_truncated"
+        with credential, _project(endpoint, credential) as project:
+            pages = project.agents.list(limit=AGENT_PAGE_SIZE, **_remote_options()).by_page()
+            first_page = next(pages, iter(()))  # the only page that is read
+            seen = {agent.name for agent in first_page}
             if not required <= seen:
+                # Missing on this page is only proof of absence when there is no next page.
+                if getattr(pages, "continuation_token", "unknown"):
+                    return UNKNOWN, "agent_list_truncated"
                 return UNHEALTHY, "required_agents_missing"
             try:
                 project.deployments.get(deployment, **_remote_options())
