@@ -45,6 +45,7 @@ def test_swagger_needs_a_local_opt_in_and_never_opens_the_api(client, monkeypatc
     assert api.docs_enabled("1", ["localhost", "scopepilot.example.com"]) is False  # a hosted setup stays closed
 
     anonymous = TestClient(api.app)
+    monkeypatch.setattr(api, "DOCS", False)  # whatever the developer's .env says
     assert anonymous.get("/docs").status_code == 401
     monkeypatch.setattr(api, "DOCS", True)
     assert anonymous.get("/docs").status_code != 401  # the page itself is open
