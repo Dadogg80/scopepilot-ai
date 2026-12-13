@@ -256,3 +256,4 @@ Unchanged: `01-PRD.md`, the agent file names, the folder name `ScopePilot_docume
 - Added exact-path frontend proxy access for diagnostics, retaining server-only API-key injection and exact-origin checks.
 - Documented check limitations: ACA/ACR/Docker image metadata and App Insights ingestion are not inferred from FastAPI liveness; PostgreSQL remains planned; no model inference, new Azure resources, management-plane roles or Docker socket access.
 - Added API contract, security guidance and focused diagnostics test scenarios.
+- Verified the active Azure revision `ca-scopepilot-api--0000005` is provisioned and running at 100% traffic; its `/health` endpoint returned HTTP 200. Its deployed image predates the new diagnostics routes, which remain unavailable in production until an approved backend deployment.

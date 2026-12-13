@@ -1,4 +1,6 @@
 import json
+import threading
+import time
 from types import SimpleNamespace
 
 import pytest
@@ -210,7 +212,7 @@ def test_speech_reachability_maps_answers_without_claiming_validation(monkeypatc
 
     monkeypatch.setattr(d.requests, "get", answer_with(204))
     assert d._deep_speech(None) == ("healthy", "https_reachability_only")
-    assert calls[-1]["allow_redirects"] is False and calls[-1]["timeout"] == d.PROBE_TIMEOUT_SECONDS
+    assert calls[-1]["allow_redirects"] is False and calls[-1]["timeout"] == d.SPEECH_TIMEOUT
     assert calls[-1].get("stream") is True  # no body is read
     for status in (401, 403, 404):
         monkeypatch.setattr(d.requests, "get", answer_with(status))
@@ -235,19 +237,59 @@ def test_speech_without_configuration_is_unknown_and_makes_no_request(monkeypatc
     assert d._deep_speech(None) == ("unknown", "not_configured")
 
 
-class FakeAgents:
-    """Stands in for project.agents. Records every call and the timeout options it received."""
+ALL_NAMES = [default for _, default in d.REQUIRED_AGENTS]
 
-    def __init__(self, names=None, error=None):
-        self.names = list(names) if names is not None else [default for _, default in d.REQUIRED_AGENTS]
+
+class FakePages:
+    """Like azure-core's page iterator: each fetched page updates continuation_token."""
+
+    def __init__(self, pages):
+        self._pages = [list(page) for page in pages]
+        self.fetched = 0
+        self.continuation_token = None
+
+    def __iter__(self):
+        return self
+
+    def __next__(self):
+        if not self._pages:
+            raise StopIteration
+        page = self._pages.pop(0)
+        self.fetched += 1
+        self.continuation_token = "next" if self._pages else None
+        return iter(page)
+
+
+class FakeItemPaged:
+    def __init__(self, pages):
+        self._pages = pages
+
+    def by_page(self):
+        return self._pages
+
+    def __iter__(self):
+        for page in self._pages:
+            yield from page
+
+
+class FakeAgents:
+    """Stands in for project.agents. Records each list call and the options it received."""
+
+    def __init__(self, names=None, error=None, pages=None):
+        if pages is None:
+            names = list(names) if names is not None else ALL_NAMES
+            pages = [[SimpleNamespace(name=name) for name in names]]
+        self.pages = pages
         self.error = error
         self.calls = []
+        self.pager = None
 
     def list(self, limit, **options):
         self.calls.append({"limit": limit, **options})
         if self.error:
             raise self.error
-        return iter([SimpleNamespace(name=name) for name in self.names])
+        self.pager = FakePages(self.pages)
+        return FakeItemPaged(self.pager)
 
 
 class FakeDeployments:
@@ -292,13 +334,29 @@ class Credential:
         return False
 
 
-FOUNDRY_ENV = {"FOUNDRY_PROJECT_ENDPOINT": "https://project.example", "MODEL_DEPLOYMENT_NAME": "chat"}
+FOUNDRY_ENV = {
+    "FOUNDRY_PROJECT_ENDPOINT": "https://project.example",
+    "MODEL_DEPLOYMENT_NAME": "chat",
+    "IDENTITY_ENDPOINT": "http://identity.example",
+}
 BOUNDED = {"connection_timeout": d.REMOTE_CONNECT_SECONDS, "read_timeout": d.REMOTE_READ_SECONDS}
+
+
+def fake_identity(built):
+    class Identity(Credential):
+        def __init__(self, **options):
+            built.append(options)
+
+        def get_token(self, scope):
+            return SimpleNamespace(token="not-logged")
+
+    return Identity
 
 
 def use_foundry(monkeypatch, agents=None, deployments=None, env=FOUNDRY_ENV):
     monkeypatch.setattr(d, "setting", lambda name, default="": env.get(name, default))
-    monkeypatch.setattr(d, "azure_credential", lambda: Credential())
+    identities = []
+    monkeypatch.setattr(d, "ManagedIdentityCredential", fake_identity(identities))
     constructed = []
     agents = agents or FakeAgents()
     deployments = deployments or FakeDeployments()
@@ -353,10 +411,26 @@ def test_forbidden_agent_listing_is_unknown(monkeypatch):
     assert d._deep_agents(None) == ("unknown", "agent_and_deployment_metadata")
 
 
-def test_a_capped_agent_listing_is_unknown_not_guessed(monkeypatch):
-    monkeypatch.setattr(d, "MAX_AGENT_ITEMS", 2)
-    use_foundry(monkeypatch, agents=FakeAgents(names=["unrelated-1", "unrelated-2", "unrelated-3"]))
+def test_a_listing_with_more_pages_cannot_prove_an_agent_is_missing(monkeypatch):
+    pages = [[SimpleNamespace(name="unrelated")], [SimpleNamespace(name=name) for name in ALL_NAMES]]
+    agents, _, _ = use_foundry(monkeypatch, agents=FakeAgents(pages=pages))
     assert d._deep_agents(None) == ("unknown", "agent_list_truncated")
+    assert agents.pager.fetched == 1  # only one agent-list page is ever requested
+
+
+def test_all_nine_on_the_first_page_are_enough_even_when_more_pages_exist(monkeypatch):
+    pages = [[SimpleNamespace(name=name) for name in ALL_NAMES], [SimpleNamespace(name="other")]]
+    agents, _, _ = use_foundry(monkeypatch, agents=FakeAgents(pages=pages))
+    assert d._deep_agents(None) == ("healthy", "agent_and_deployment_metadata")
+    assert agents.pager.fetched == 1
+
+
+def test_without_an_identity_endpoint_foundry_and_agents_are_unknown_and_build_no_client(monkeypatch):
+    env = {"FOUNDRY_PROJECT_ENDPOINT": "https://project.example", "MODEL_DEPLOYMENT_NAME": "chat"}
+    _, _, constructed = use_foundry(monkeypatch, env=env)
+    assert d._deep_foundry(None) == ("unknown", "managed_identity_not_configured")
+    assert d._deep_agents(None) == ("unknown", "managed_identity_not_configured")
+    assert constructed == []
 
 
 def test_missing_foundry_or_deployment_configuration_makes_no_client(monkeypatch):
@@ -387,8 +461,7 @@ def test_identity_uses_only_the_managed_identity_when_its_endpoint_is_present(mo
 
     monkeypatch.setattr(d, "setting", lambda name, default="": {"IDENTITY_ENDPOINT": "http://identity.example"}.get(name, default))
     monkeypatch.setattr(d, "ManagedIdentityCredential", ManagedIdentity)
-    monkeypatch.setattr(d, "azure_credential", forbidden)
-    monkeypatch.setattr(credentials, "AzureCliCredential", forbidden)
+    monkeypatch.setattr(credentials, "AzureCliCredential", forbidden)  # never constructed by any check
 
     assert d._deep_identity(None) == ("healthy", "token_request")
     assert built == [{"retry_total": 0, "connection_timeout": d.REMOTE_CONNECT_SECONDS, "read_timeout": d.REMOTE_READ_SECONDS}]
@@ -401,7 +474,6 @@ def test_identity_without_its_endpoint_is_unknown_and_builds_no_credential(monke
 
     monkeypatch.setattr(d, "setting", lambda name, default="": default)
     monkeypatch.setattr(d, "ManagedIdentityCredential", forbidden)
-    monkeypatch.setattr(d, "azure_credential", forbidden)
     assert d._deep_identity(None) == ("unknown", "managed_identity_not_configured")
 
 
@@ -424,3 +496,62 @@ def test_deep_run_executes_only_the_fixed_probes(monkeypatch, tmp_path):
     service = Diagnostics(routine=(), deep=d.DEEP_PROBES, clock=Clock())
     assert checks_by_id(service.deep(tmp_path))[d.IDENTITY]["status"] == "healthy"
     assert seen == [d.IDENTITY]
+
+
+def test_independent_probes_run_at_the_same_time(tmp_path):
+    # A barrier of the full size only opens if every probe is running at once. Run one after
+    # another, the first would wait out the barrier and the probes would come back unknown.
+    barrier = threading.Barrier(len(d.DEEP_PROBES))
+
+    def together(runs):
+        barrier.wait(timeout=2)
+        return "healthy", "fake"
+
+    probes = tuple((check_id, together) for check_id, _ in d.DEEP_PROBES)
+    service = Diagnostics(routine=(), deep=probes, clock=Clock())
+    body = service.deep(tmp_path)
+    assert [check["status"] for check in body["checks"]] == ["healthy"] * len(d.DEEP_PROBES)
+
+
+def test_a_probe_still_blocked_at_the_deadline_is_unknown_and_holds_the_gate_until_it_returns(monkeypatch, tmp_path):
+    monkeypatch.setattr(d, "DEEP_DEADLINE_SECONDS", 0.05)
+    release, returned = threading.Event(), threading.Event()
+
+    def stuck(runs):
+        release.wait(5)  # stands in for a hung mount that Python cannot interrupt
+        returned.set()
+        return "healthy", "fake"
+
+    service = Diagnostics(routine=(), deep=((d.FILES, stuck),), clock=Clock())
+    body = service.deep(tmp_path)
+    (check,) = body["checks"]
+    assert (check["status"], check["verification_method"]) == ("unknown", "deadline_exceeded")
+
+    with pytest.raises(DiagnosticsBusy):  # no second run may stack on the blocked one
+        service.deep(tmp_path)
+
+    release.set()
+    assert returned.wait(5)
+    opened = time.monotonic() + 2
+    while True:  # the gate reopens once the probe has really returned
+        try:
+            service.deep(tmp_path)
+        except DiagnosticsBusy:
+            assert time.monotonic() < opened, "the gate never reopened"
+            time.sleep(0.01)
+        except DiagnosticsRateLimited:
+            break  # gate open; the 60 s minimum interval is what stops it now
+
+
+def test_timeouts_bound_every_remote_call_and_the_deadline_is_under_ten_seconds():
+    per_call = d.REMOTE_CONNECT_SECONDS + d.REMOTE_READ_SECONDS
+    assert d.SPEECH_TIMEOUT == (d.REMOTE_CONNECT_SECONDS, d.REMOTE_READ_SECONDS)
+    assert d.DEEP_DEADLINE_SECONDS == 8.0 and d.DEEP_DEADLINE_SECONDS < 10
+    # Foundry: token request, then one list call. Fits within the deadline.
+    assert 2 * per_call <= d.DEEP_DEADLINE_SECONDS
+    # Agents: token, one list page and one deployment lookup can add up to 3 * per_call (9 s). If all
+    # three time out, the deadline reports that probe as unknown / deadline_exceeded. Nothing is guessed.
+    assert 3 * per_call > d.DEEP_DEADLINE_SECONDS
+    assert len(d.DEEP_PROBES) <= d.DEEP_WORKERS
+    assert d.REMOTE_CONNECT_SECONDS <= 2 and d.REMOTE_READ_SECONDS <= 2
+    assert d.AGENT_PAGE_SIZE == 100

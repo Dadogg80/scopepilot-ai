@@ -50,7 +50,7 @@ SPEECH_TIMEOUT = (REMOTE_CONNECT_SECONDS, REMOTE_READ_SECONDS)  # requests: (con
 AGENT_PAGE_SIZE = 100  # the documented page maximum; only the first page is read
 # The probes run together in a fixed pool. The run never waits longer than the deadline.
 DEEP_WORKERS = 5
-DEEP_DEADLINE_SECONDS = 9.5
+DEEP_DEADLINE_SECONDS = 8.0  # leaves margin below the 10 s proxy/serverless request cap
 FOUNDRY_SCOPE = "https://ai.azure.com/.default"
 MI_NOT_CONFIGURED = "managed_identity_not_configured"
 # The nine required agents of V4 (docs/03-Agent-Architecture.md, table 01-09). Configuration cannot
@@ -115,6 +115,18 @@ Probe = Callable[[Path], tuple[str, str]]  # returns (status, verification_metho
 
 def _now() -> str:
     return datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+
+
+def _deadline_record(check_id: str) -> CheckRecord:
+    """A probe that had not returned by the deadline: its result is unknown, never guessed."""
+    return CheckRecord(
+        id=check_id,
+        status=UNKNOWN,
+        checked_at=_now(),
+        latency_ms=round(DEEP_DEADLINE_SECONDS * 1000),
+        description=DESCRIPTIONS[check_id],
+        verification_method="deadline_exceeded",
+    )
 
 
 def _classify(error: Exception) -> str:
@@ -293,7 +305,7 @@ def _deep_speech(_: Path) -> tuple[str, str]:
         return UNKNOWN, NOT_CONFIGURED
     try:
         # Reachability only: no token, no body, no redirects, and no speech request.
-        with requests.get(url, timeout=PROBE_TIMEOUT_SECONDS, allow_redirects=False, stream=True) as response:
+        with requests.get(url, timeout=SPEECH_TIMEOUT, allow_redirects=False, stream=True) as response:
             code = response.status_code
     except requests.RequestException:
         return UNHEALTHY, SPEECH_METHOD
@@ -413,25 +425,66 @@ class Diagnostics:
         return _body(merged)
 
     def deep(self, runs: Path) -> dict:
-        """Run the fixed deep checks once. Concurrent or too-frequent calls do not reach Azure."""
+        """Run the fixed probes together, in a fixed pool, and answer within DEEP_DEADLINE_SECONDS.
+
+        Every probe is bounded by its own transport timeouts, so the pool drains on its own. A probe
+        that is still blocked at the deadline (for example a hung file mount, which Python cannot
+        interrupt) is reported as unknown. The single-flight gate stays closed until it really ends.
+        """
         with self._state:
             now = self._clock()
             if self._running:
                 raise DiagnosticsBusy()
             if self._last_start is not None and now - self._last_start < DEEP_MIN_INTERVAL_SECONDS:
-                wait = DEEP_MIN_INTERVAL_SECONDS - (now - self._last_start)
-                raise DiagnosticsRateLimited(max(1, math.ceil(wait)))
+                remaining = DEEP_MIN_INTERVAL_SECONDS - (now - self._last_start)
+                raise DiagnosticsRateLimited(max(1, math.ceil(remaining)))
             self._running = True
             self._last_start = now
+
+        pool = ThreadPoolExecutor(max_workers=DEEP_WORKERS, thread_name_prefix="deep-check")
+        futures: dict[str, Future] = {}
         try:
-            checks = [_measure(check_id, probe, runs) for check_id, probe in self._deep_probes]
-            with self._state:
-                stored_at = self._clock()
-                self._deep.update({check.id: (stored_at, check) for check in checks})
-        finally:
-            with self._state:
-                self._running = False
+            for check_id, probe in self._deep_probes:
+                futures[check_id] = pool.submit(_measure, check_id, probe, runs)
+        except BaseException:
+            pool.shutdown(wait=False, cancel_futures=True)
+            self._release()
+            raise
+        done, not_done = wait(list(futures.values()), timeout=DEEP_DEADLINE_SECONDS)
+        pool.shutdown(wait=False, cancel_futures=True)  # never-started probes are dropped, not run late
+
+        checks = [
+            futures[check_id].result() if futures[check_id] in done else _deadline_record(check_id)
+            for check_id in futures
+        ]
+        with self._state:
+            stored_at = self._clock()
+            self._deep.update({check.id: (stored_at, check) for check in checks})
+        if not_done:
+            self._release_when_finished(not_done)
+        else:
+            self._release()
         return self.report(runs)
+
+    def _release(self) -> None:
+        with self._state:
+            self._running = False
+
+    def _release_when_finished(self, futures: set[Future]) -> None:
+        """Reopen the gate only once every still-running probe has really returned."""
+        lock = threading.Lock()
+        pending = len(futures)
+
+        def finished(_: Future) -> None:
+            nonlocal pending
+            with lock:
+                pending -= 1
+                last = pending == 0
+            if last:
+                self._release()
+
+        for future in futures:
+            future.add_done_callback(finished)
 
 
 service = Diagnostics()
