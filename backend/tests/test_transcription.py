@@ -39,7 +39,7 @@ def test_the_request_asks_for_both_languages_and_diarization(monkeypatch, tmp_pa
         sent.update(options, url=url)
         return type("Reply", (), {"status_code": 200, "json": lambda self: RESPONSE})()
 
-    monkeypatch.setattr(transcription, "AzureCliCredential", Credential)
+    monkeypatch.setattr(transcription, "azure_credential", Credential)
     monkeypatch.setattr(transcription.requests, "post", post)
     monkeypatch.setattr(transcription, "speech_endpoint", lambda: "https://example.invalid")
 

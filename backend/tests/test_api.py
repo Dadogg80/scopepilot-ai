@@ -18,7 +18,21 @@ def client(monkeypatch, tmp_path):
         return given
 
     monkeypatch.setattr(api, "run_chain", fake_chain)
-    return TestClient(api.app)
+    monkeypatch.setattr(api, "API_KEY", "test-key")
+    return TestClient(api.app, headers={"X-API-Key": "test-key"})
+
+
+def test_every_route_but_health_needs_the_key(client, monkeypatch):
+    anonymous = TestClient(api.app)
+    assert anonymous.get("/health").status_code == 200
+    assert anonymous.get("/runs").status_code == 401
+    assert anonymous.get("/runs", headers={"X-API-Key": "wrong"}).status_code == 401
+    assert client.get("/runs").status_code == 200
+
+    monkeypatch.setattr(api, "API_KEY", "")
+    assert client.get("/health").status_code == 200
+    assert client.get("/runs").status_code == 503  # no key configured: refuse everything
+
 
 
 def start(client, **data):

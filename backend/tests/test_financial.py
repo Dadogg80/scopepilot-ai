@@ -69,7 +69,7 @@ def fake_foundry(monkeypatch, replies):
     client = FakeClient(replies)
     project = SimpleNamespace(get_openai_client=lambda **options: nullcontext(client))
     monkeypatch.setattr(foundry_client, "setting", lambda name, default="": "https://example.invalid")
-    monkeypatch.setattr(foundry_client, "AzureCliCredential", lambda: nullcontext())
+    monkeypatch.setattr(foundry_client, "azure_credential", lambda: nullcontext())
     monkeypatch.setattr(foundry_client, "AIProjectClient", lambda **kwargs: nullcontext(project))
     return client
 

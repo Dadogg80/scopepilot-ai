@@ -12,10 +12,10 @@ from pathlib import Path
 from urllib.parse import urlparse
 
 import requests
-from azure.identity import AzureCliCredential
 
 from . import telemetry
 from .config import setting
+from .credentials import azure_credential
 
 API_VERSION = "2024-11-15"
 LOCALES = ["nb-NO", "en-US"]
@@ -43,7 +43,7 @@ def transcribe(audio: Path, max_speakers: int = 6) -> dict:
     url = f"{speech_endpoint()}/speechtotext/transcriptions:transcribe?api-version={API_VERSION}"
 
     with telemetry.span("speech.transcribe") as current:
-        with AzureCliCredential() as credential:
+        with azure_credential() as credential:
             token = credential.get_token(SCOPE).token
         try:
             with audio.open("rb") as stream:

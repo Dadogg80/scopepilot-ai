@@ -1,16 +1,22 @@
-"""Local, single-user API on top of the chain and the approval step (ADR-062).
+"""API on top of the chain and the approval step (ADR-062, ADR-068).
 
-State is files under runs/ (ADR-055). There is no login: run it on 127.0.0.1 only.
-Requests from other hosts or web origins are refused, so that a web page open in
-the browser cannot start runs or approve proposals.
+State is files under runs/ (ADR-055). Every route except /health needs the
+header X-API-Key, which must match SCOPEPILOT_API_KEY. If the key is not set,
+every protected route refuses the request (fail closed). Requests for other
+hosts (ALLOWED_HOSTS) or from other web origins (ALLOWED_ORIGINS) are refused.
+
+Local, with the key set in .env:
 
     uvicorn scopepilot.api:app --app-dir backend --host 127.0.0.1 --port 8000
+
+In Azure Container Apps the same command runs with --host 0.0.0.0 (see Dockerfile).
 """
 
 from __future__ import annotations
 
 import json
 import os
+import secrets
 import shutil
 import tempfile
 from contextlib import asynccontextmanager
@@ -26,13 +32,22 @@ from pydantic import BaseModel
 
 from . import approvals, progress, telemetry
 from .agents.foundry_client import describe_error
+from .config import setting
 from .contract import create_contract
 from .orchestrator import run_chain
 from .pricing_tool import MARKETS
 from .transcription import as_text, transcribe
 
 RUNS = Path(__file__).resolve().parents[2] / "runs"
-ORIGINS = ["http://localhost:3000", "http://127.0.0.1:3000"]
+
+
+def _list(value: str) -> list[str]:
+    return [item.strip() for item in value.split(",") if item.strip()]
+
+
+ORIGINS = _list(setting("ALLOWED_ORIGINS", "http://localhost:3000,http://127.0.0.1:3000"))
+HOSTS = _list(setting("ALLOWED_HOSTS", "localhost,127.0.0.1,testserver"))
+API_KEY = setting("SCOPEPILOT_API_KEY")
 
 
 def _state_file(run_id: str) -> Path:
@@ -100,7 +115,26 @@ async def lifespan(app: FastAPI):
     telemetry.flush()
 
 
-app = FastAPI(title="ScopePilot AI", lifespan=lifespan)
+# With a key set (Azure), the interactive API docs are off: they would show the API to anyone.
+app = FastAPI(
+    title="ScopePilot AI",
+    lifespan=lifespan,
+    docs_url=None if API_KEY else "/docs",
+    redoc_url=None,
+    openapi_url=None if API_KEY else "/openapi.json",
+)
+
+
+@app.middleware("http")
+async def require_api_key(request: Request, call_next):
+    if request.url.path == "/health" or request.method == "OPTIONS":
+        return await call_next(request)
+    if not API_KEY:
+        return JSONResponse({"detail": "Server has no API key configured"}, status_code=503)
+    given = request.headers.get("x-api-key", "")
+    if not secrets.compare_digest(given.encode(), API_KEY.encode()):
+        return JSONResponse({"detail": "Invalid or missing API key"}, status_code=401)
+    return await call_next(request)
 
 
 @app.middleware("http")
@@ -112,8 +146,8 @@ async def only_known_origins(request: Request, call_next):
     return await call_next(request)
 
 
-app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["GET", "POST"], allow_headers=["Content-Type"])
-app.add_middleware(TrustedHostMiddleware, allowed_hosts=["localhost", "127.0.0.1", "testserver"])
+app.add_middleware(CORSMiddleware, allow_origins=ORIGINS, allow_methods=["GET", "POST"], allow_headers=["Content-Type", "X-API-Key"])
+app.add_middleware(TrustedHostMiddleware, allowed_hosts=HOSTS)
 
 
 @app.get("/health")

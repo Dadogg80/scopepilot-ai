@@ -10,10 +10,9 @@ from collections.abc import Callable
 
 from azure.ai.projects import AIProjectClient
 from azure.core.exceptions import ClientAuthenticationError
-from azure.identity import AzureCliCredential
-
 from .. import progress, telemetry
 from ..config import setting
+from ..credentials import azure_credential
 from ..sizing import EstimateError
 from ..proposal import ProposalError
 from ..transcription import TranscriptionError
@@ -40,7 +39,7 @@ def call_agent(agent_name: str, input: str | dict, tools: dict[str, Callable] | 
 
     with progress.step(agent_name), telemetry.span("agent.call", {"agent.name": agent_name}) as current:
         with (
-            AzureCliCredential() as credential,
+            azure_credential() as credential,
             AIProjectClient(endpoint=endpoint, credential=credential, allow_preview=True) as project,
             project.get_openai_client(
                 agent_name=agent_name, timeout=REQUEST_TIMEOUT_SECONDS, max_retries=1

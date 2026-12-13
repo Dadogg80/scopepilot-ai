@@ -1,0 +1,26 @@
+# Keep secrets, customer data, local state and unrelated folders out of the image.
+.env
+.env.*
+*.env
+private/
+runs/
+archive/
+docs/
+frontend/
+ScopePilot_documentation_v04/agents/
+ScopePilot_documentation_v04/docs/
+ScopePilot_documentation_v04/diagrams/
+ScopePilot_documentation_v04/*.md
+.venv/
+.git/
+.gitignore
+.DS_Store
+.pytest_cache/
+**/__pycache__/
+**/*.pyc
+backend/tests/
+backend/scripts/
+*.pem
+*.key
+*.pfx
+*.p12
