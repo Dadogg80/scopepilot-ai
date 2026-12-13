@@ -1,7 +1,7 @@
 import pytest
 
 from scopepilot import orchestrator
-from scopepilot.guards import apply_adr_066, apply_single_ui_task, is_ui_task
+from scopepilot.guards import apply_adr_066, apply_single_ui_task, is_ui_task, ui_hours_review
 
 
 def blocked(*reasons, question=None, priority="must"):
@@ -107,3 +107,15 @@ def test_one_ui_task_within_the_cap_is_left_alone():
 )
 def test_which_tasks_count_as_ui(name, expected):
     assert is_ui_task(ui(name, 8, "FR-1")) is expected
+
+
+@pytest.mark.parametrize("second, removed", [(8, None), (9, 9), (18, 18)])
+def test_removing_more_than_a_day_needs_review(second, removed):
+    original = {"tasks": [ui("Portal UI", 24, "FR-1"), ui("Admin UI", second, "FR-2")]}
+    merged, _ = apply_single_ui_task(original)
+
+    review = ui_hours_review(original, merged)
+
+    assert (review and review["removed_hours"]) == removed
+    if review:
+        assert [task["name"] for task in review["original_tasks"]] == ["Portal UI", "Admin UI"]

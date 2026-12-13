@@ -1,0 +1,36 @@
+{
+  "note": "Synthetic company profile and default terms. Put the real one outside git and point COMPANY_PROFILE in .env to it.",
+  "company_name": "Example Consulting AS",
+  "company_address": "Examplestreet 1, 0000 Oslo",
+  "company_org_no": "000 000 000 (synthetic)",
+  "reference_person": "Alex Example",
+  "signatory_name": "Alex Example",
+  "signatory_role": "Managing Director",
+  "signatory_email": "alex@example.com",
+  "validity_days": 14,
+  "vat_note": "VAT is added as required by law.",
+  "customer_obligations": [
+    "Name a contact person who can make decisions.",
+    "Provide access, content and test data when needed.",
+    "Review and accept deliveries within 5 working days."
+  ],
+  "payment_terms": {
+    "payment_days": 14,
+    "milestones": [
+      {"trigger": "Purchase order", "pct": 40},
+      {"trigger": "Milestone 2", "pct": 30},
+      {"trigger": "Final delivery", "pct": 30}
+    ]
+  },
+  "kickoff_duration": "1 week",
+  "postsupport_duration": "2 weeks",
+  "contract_terms": {
+    "ip_transfer_trigger": "when the fee has been paid in full",
+    "liability_cap": "the total fee paid under this agreement",
+    "warranty_days": 30,
+    "cancel_notice_days": 30,
+    "nonsolicit_months": 12,
+    "court_venue": "Oslo District Court",
+    "precedence_rule": "If they conflict, this agreement takes precedence over its exhibits, and the exhibits over the standard terms."
+  }
+}

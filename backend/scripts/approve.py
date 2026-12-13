@@ -5,6 +5,7 @@
     approve.py approve ID [--accept CODE ...] [--comment TEXT]
     approve.py reject ID --comment TEXT
     approve.py changes ID --comment TEXT
+    approve.py contract ID [--customer-org-no NO] [--customer-address TEXT]
 
 ID may be the first characters of the run id.
 """
@@ -19,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from scopepilot import approvals  # noqa: E402
+from scopepilot.contract import create_contract  # noqa: E402
 
 STORE = ROOT / "runs" / "approvals"
 
@@ -35,6 +37,11 @@ def main(argv: list[str] | None = None, store: Path = STORE) -> int:
         command.add_argument("--by", default=getpass.getuser(), help="who decides (default: your user name)")
         if name == "approve":
             command.add_argument("--accept", action="append", default=[], metavar="CODE")
+            command.add_argument("--valid-until", default="", help="YYYY-MM-DD (default: the draft's date)")
+    contract = commands.add_parser("contract")
+    contract.add_argument("id")
+    contract.add_argument("--customer-org-no", default="")
+    contract.add_argument("--customer-address", default="")
     args = parser.parse_args(argv)
 
     try:
@@ -46,10 +53,15 @@ def main(argv: list[str] | None = None, store: Path = STORE) -> int:
                 )
         elif args.command == "show":
             show(approvals.find_request(store, args.id), store)
+        elif args.command == "contract":
+            path = create_contract(store, args.id, args.customer_org_no, args.customer_address)
+            print(f"Contract draft (requires legal review, not sent): {path}")
         else:
             decision = "request_changes" if args.command == "changes" else args.command
             request = approvals.decide(
-                store, args.id, decision, args.by, args.comment, tuple(getattr(args, "accept", ()))
+                store, args.id, decision, args.by, args.comment, tuple(getattr(args, "accept", ())),
+                valid_until=getattr(args, "valid_until", ""),
+           
             )
             print(f"{request['id'][:8]} is now {request['status']}. Recorded in the audit log.")
             if request["status"] == "approved":
@@ -78,6 +90,10 @@ def show(request: dict, store: Path) -> None:
         print(f"assumption: {item['text']}")
     for note in basis["guard_overrides"]:
         print(f"guard override: {note}")
+    if review := basis.get("ui_hours_review"):
+        print(f"UI work as estimated, before the merge ({review['summed_hours']} h, {review['kept_hours']} h kept):")
+        for task in review["original_tasks"]:
+            print(f"  {task['hours']} h {task['name']} {task['requirement_ids']}")
     if request["decision"]:
         print(f"\nDecision: {json.dumps(request['decision'], ensure_ascii=False)}")
         if request["status"] == "approved" and not approvals.is_approval_valid(store, request["id"]):

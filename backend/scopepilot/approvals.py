@@ -18,6 +18,8 @@ import os
 from datetime import date, datetime, timezone
 from pathlib import Path
 
+from .proposal import render
+
 DRAFT_BANNER = "> **DRAFT – not approved. Do not send.**\n\n"
 DECISIONS = {"approve": "approved", "reject": "needs_revision", "request_changes": "needs_revision"}
 
@@ -38,6 +40,11 @@ def required_acknowledgements(result: dict) -> list[dict]:
     findings = result.get("risk_quality", {}).get("findings", [])
     if findings:
         required.append({"code": "risk_warnings", "text": f"Risk & Quality has {len(findings)} warning(s)."})
+    if review := result.get("ui_hours_review"):
+        text = f"The UI merge removed {review['removed_hours']} h of estimated work."
+        if "price_without_merge" in review:
+            text += f" Without the merge the price would be {review['price_without_merge']} {pricing['currency']}."
+        required.append({"code": "ui_hours_removed", "text": text})
     if result.get("resource_plan_problems"):
         required.append({"code": "no_valid_plan", "text": "The resource plan failed its checks; no timeline."})
     return required
@@ -70,6 +77,9 @@ def create_request(store: Path, result: dict) -> dict:
         "required_acknowledgements": required_acknowledgements(result),
         "document_sha256": _sha256(proposal["document"]),
         "document": proposal["document"],
+        "dto": proposal.get("dto"),
+        "deliverables": draft.get("scope_deliverables", []),
+        "draft": draft,
         # Internal view. It stays in this file and never reaches the document.
         "basis": {
             "pricing": pricing,
@@ -77,6 +87,7 @@ def create_request(store: Path, result: dict) -> dict:
             "assumptions": result["scope_requirements"].get("assumptions", []),
             "resource_plan_timeline": (result.get("resource_plan") or {}).get("timeline"),
             "guard_overrides": result.get("guard_overrides", []),
+            "ui_hours_review": result.get("ui_hours_review"),
         },
         "decision": None,
     }
@@ -105,6 +116,7 @@ def decide(
     comment: str = "",
     accepted: tuple[str, ...] = (),
     today: date | None = None,
+    valid_until: str = "",
 ) -> dict:
     """Record the owner's decision. Returns the updated request."""
     if decision not in DECISIONS:
@@ -117,17 +129,28 @@ def decide(
     if request["status"] != "awaiting_approval":
         raise ApprovalError(f"Already decided: {request['status']}")
 
+    document, document_sha256 = request["document"], request["document_sha256"]
     if decision == "approve":
         required = [item["code"] for item in request["required_acknowledgements"]]
         if missing := [code for code in required if code not in accepted]:
             raise ApprovalError("Accept each of these explicitly: " + ", ".join(missing))
         if required and not comment:
             raise ApprovalError("A justification is required (--comment)")
-        if (today or date.today()) > date.fromisoformat(request["valid_until"]):
+        try:
+            until = date.fromisoformat(valid_until or request["valid_until"])
+        except ValueError:
+            raise ApprovalError("--valid-until must be YYYY-MM-DD") from None
+        if (today or date.today()) > until:
             raise ApprovalError("The proposal has expired. Price, capacity and delivery must be reassessed")
         draft = (folder / "draft.md").read_text(encoding="utf-8")
         if draft != DRAFT_BANNER + request["document"] or _sha256(request["document"]) != request["document_sha256"]:
             raise ApprovalError("The draft has been changed since it was made. Run the chain again")
+        if until.isoformat() != request["valid_until"]:
+            # Chosen per proposal at approval: render the approved document with it.
+            dto = {**request["dto"], "valid_until": until.isoformat()}
+            document = render({**request["draft"], "scope_deliverables": request["deliverables"]}, dto)
+            document_sha256 = _sha256(document)
+            request.update(dto=dto, valid_until=until.isoformat())
     elif not comment:
         raise ApprovalError("Say why (--comment)")
 
@@ -139,13 +162,14 @@ def decide(
         "accepted": sorted(accepted) if decision == "approve" else [],
         "proposal_id": request["id"],
         "version": request["version"],
-        "document_sha256": request["document_sha256"],
+        "document_sha256": document_sha256,
+        "valid_until": request["valid_until"],
     }
     # The log first: a decision must never take effect without being recorded.
     with (store / "audit.jsonl").open("a", encoding="utf-8") as log:
         log.write(json.dumps(record, ensure_ascii=False) + "\n")
     if decision == "approve":
-        _write(folder / "approved.md", request["document"])
+        _write(folder / "approved.md", document)
     request.update(status=DECISIONS[decision], decision=record)
     _write(folder / "request.json", json.dumps(request, indent=2, ensure_ascii=False))
     return request

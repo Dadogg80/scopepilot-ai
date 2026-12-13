@@ -54,6 +54,9 @@ VIEW_WORDS = re.compile(r"screens?\b|views?\b|pages?\b", re.IGNORECASE)
 NOT_UI_TASK = re.compile(r"\bapi\b|database|data model|deploy", re.IGNORECASE)
 BACKEND = re.compile(r"back[- ]?end", re.IGNORECASE)
 MAX_UI_HOURS = 24  # The upper end for a small project in the agent's sizing rule.
+# The merge cannot tell duplicated work from different work. Removing more than a
+# working day must be seen and accepted by the owner.
+UI_REVIEW_THRESHOLD_HOURS = 8
 
 
 def is_ui_task(task: dict) -> bool:
@@ -122,3 +125,19 @@ def apply_risk_blocking(report: dict) -> tuple[dict, list[str]]:
     if not blocked or (report.get("status") == "fail" and report.get("blocking")):
         return report, []
     return {**report, "status": "fail", "blocking": True}, ["Risk & Quality: report corrected to fail and blocking"]
+
+
+def ui_hours_review(original: dict, merged: dict) -> dict | None:
+    """What the UI merge took away, when that is enough to need the owner's eyes."""
+    before = [task for task in original["tasks"] if is_ui_task(task)]
+    summed = sum(task["hours"] for task in before)
+    kept = sum(task["hours"] for task in merged["tasks"] if is_ui_task(task))
+    if summed - kept <= UI_REVIEW_THRESHOLD_HOURS:
+        return None
+    fields = ("name", "hours", "requirement_ids", "basis")
+    return {
+        "summed_hours": summed,
+        "kept_hours": kept,
+        "removed_hours": summed - kept,
+        "original_tasks": [{field: task.get(field) for field in fields} for task in before],
+    }

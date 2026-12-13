@@ -11,9 +11,9 @@ from uuid import uuid4
 from . import mockdata, telemetry
 from .agents.foundry_client import AgentError, call_agent, setting
 from .estimate_checks import check_estimate
-from .guards import apply_adr_066, apply_financial_flags, apply_risk_blocking, apply_single_ui_task
+from .guards import apply_adr_066, apply_financial_flags, apply_risk_blocking, apply_single_ui_task, ui_hours_review
 from .plan_checks import check_plan
-from .proposal import build_dto, check_draft
+from .proposal import AGENT_FIELDS, build_dto, check_draft
 from .pricing_tool import price_estimate
 
 
@@ -74,7 +74,11 @@ def _run_steps(transcript: str, market: str, start_date: date) -> dict:
     )
     with telemetry.span("estimate.check") as check:
         estimate, corrections = check_estimate(estimate, library)
+        unmerged = estimate
         estimate, ui_overrides = apply_single_ui_task(estimate)
+        if review := ui_hours_review(unmerged, estimate):
+            result["ui_hours_review"] = review
+            check.set_attribute("estimate.ui_hours_removed", review["removed_hours"])
         result["guard_overrides"] = result["guard_overrides"] + ui_overrides
         check.set_attribute("estimate.ui_tasks_merged", bool(ui_overrides))
         check.set_attribute("estimate.corrections", len(corrections))
@@ -91,6 +95,9 @@ def _run_steps(transcript: str, market: str, start_date: date) -> dict:
     if financial := setting("FINANCIAL_AGENT_NAME", "financial-agent"):
         result["financial"] = _price(financial, market, estimate, resource_plan)
         result["guard_overrides"] = result["guard_overrides"] + result["financial"].pop("overrides")
+        if "ui_hours_review" in result:
+            # So that the owner can weigh the merge in money, not only in hours.
+            result["ui_hours_review"]["price_without_merge"] = price_estimate(unmerged, market)["total_price"]
     if reviewer := setting("RISK_QUALITY_AGENT_NAME", "risk-quality-agent"):
         _review(reviewer, scope, architecture, estimate, resource_plan, result)
     return result
@@ -112,8 +119,9 @@ def _propose(result: dict, customer_name: str, project_name: str, version: str) 
         customer_name=customer_name,
         today=date.today(),
         version=version,
+        project_id=f"P-{result['run_id'][:8]}",
     )
-    draft = call_agent(agent_name, dto)
+    draft = call_agent(agent_name, {key: dto[key] for key in AGENT_FIELDS})
     with telemetry.span("proposal.check") as check:
         document, problems = check_draft(draft, dto, pricing)
         check.set_attribute("proposal.problems", len(problems))
@@ -122,7 +130,7 @@ def _propose(result: dict, customer_name: str, project_name: str, version: str) 
         result["status"] = "blocked"
         result["blocking_reasons"] = [f"Proposal: {problem}" for problem in problems]
     else:
-        result["proposal"] = {"status": "draft", "document": document, "draft": draft}
+        result["proposal"] = {"status": "draft", "document": document, "draft": draft, "dto": dto}
         result["status"] = "awaiting_approval"
 
 

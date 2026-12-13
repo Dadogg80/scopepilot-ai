@@ -174,3 +174,7 @@ BLOCKED: if price.total_price is missing or not a number, or requirements are mi
   }
 }
 ```
+
+## Templates (13 December 2026)
+
+The document is now rendered by code after `templates/proposal-template.md` (ADR-072), not from `mockdata/proposal-template.md`. The agent's input is unchanged; its summary and deliverables are used, and everything else comes from the DTO and the company profile.

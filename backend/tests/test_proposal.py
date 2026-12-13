@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 
 from scopepilot import orchestrator
-from scopepilot.proposal import build_dto, check_draft
+from scopepilot.proposal import AGENT_FIELDS, build_dto, check_draft
 from scopepilot.pricing_tool import price_estimate
 
 from test_financial import GOLDEN
@@ -43,6 +43,8 @@ def test_the_dto_holds_only_whitelisted_fields():
     assert set(built) == {
         "project_name", "customer_name", "date", "valid_until", "proposal_version",
         "requirements", "exclusions", "assumptions", "timeline", "price",
+        "project_id", "customer_obligations", "team", "milestones", "total_weeks", "payment_terms",
+        "vat_note", "kickoff_duration", "postsupport_duration", "company",
     }
     assert built["price"] == {"currency": "EUR", "total_price": "4048.50", "vat": "excluded"}
     assert built["valid_until"] == "2026-12-27"
@@ -54,8 +56,8 @@ def test_a_clean_draft_is_rendered():
     document, problems = check_draft(draft(), dto(), PRICING)
 
     assert problems == []
-    assert document.count("All prices in EUR, excluding VAT.") == 1
-    assert "- Mobile app." in document and "- Assumption: The portal is used in a web browser." in document
+    assert "All prices are in EUR and exclude VAT." in document and "hour" not in document.lower()
+    assert "- Mobile app." in document and "- The portal is used in a web browser." in document
     assert "{{" not in document and "Rules for the template" not in document
 
 
@@ -71,7 +73,7 @@ def test_a_clean_draft_is_rendered():
         {"summary": "Our cost is 2,309.56."},
         {"summary": "Add EUR 500 for extras."},
         {"summary": "Kari Senior leads the work."},
-        {"timeline": "Delivery by 2027-01-15."},
+        {"summary": "Delivery by 2027-01-15."},
     ],
 )
 def test_anything_else_is_blocked(changes):
@@ -106,7 +108,7 @@ def test_the_proposal_agent_gets_only_the_dto(monkeypatch):
     clean = draft(timeline="The timeline will be confirmed after acceptance.")
     result, sent = run(monkeypatch, PASS, clean)
 
-    assert set(sent["proposal-agent"]) == set(dto())
+    assert set(sent["proposal-agent"]) == set(AGENT_FIELDS)
     assert result["proposal"]["status"] == "draft" and "4048.50" in result["proposal"]["document"]
     assert result["status"] == "awaiting_approval"
 

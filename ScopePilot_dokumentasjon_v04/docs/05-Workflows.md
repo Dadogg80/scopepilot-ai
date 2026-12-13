@@ -133,7 +133,7 @@ A run that drafts a proposal ends in `awaiting_approval`. The request is stored 
 
 | Decision | Result | Requirements |
 | --- | --- | --- |
-| Approve | `approved`, and `approved.md` is written | Each warning is accepted by name (yellow or red margin, price below floor, Risk & Quality warnings, missing resource plan), with a justification. The proposal has not expired and the draft is unchanged |
+| Approve | `approved`, and `approved.md` is written | Each warning is accepted by name (yellow or red margin, price below floor, Risk & Quality warnings, missing resource plan, more than 8 h of UI work removed by the merge), with a justification. The proposal has not expired and the draft is unchanged |
 | Reject | `needs_revision` | A comment |
 | Request changes | `needs_revision` | A comment |
 

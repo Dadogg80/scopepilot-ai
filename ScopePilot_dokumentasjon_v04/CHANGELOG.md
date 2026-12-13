@@ -150,6 +150,21 @@ Agreed with the owner and incorporated in `02`–`09`, the agent files and `mock
 - A drafted proposal now ends the chain in `awaiting_approval`. The owner approves, rejects or asks for changes with `backend/scripts/approve.py`, and each decision is logged (`05-Workflows.md` chapter 10, ADR-070, proposed).
 - Covers T-031 (red margin needs explicit approval), T-033 (a rejection releases nothing) and T-015 as far as a changed document voids the approval.
 
+## UI merge needs review (13 December)
+
+- The approved golden-case run had three UI tasks (60 h) merged into one of 24 h, with only a note. More than 8 h removed now requires the acknowledgement `ui_hours_removed` at approval (ADR-071, proposed).
+- Root cause recorded in `agents/Estimation.md`: the model splits UI work per view and adds a combined task for the same requirements. The original tasks of that run were not stored; three replays of its architect output reproduced the pattern.
+
+## Estimation Agent v8 (13 December)
+
+- `estimation-agent` version 8 forbids per-requirement "UI and backend" tasks, which was the cause of the split and doubled UI work. Mirrored in `agents/Estimation.md`. The UI merge and its review requirement are kept as a safety net.
+
+## Proposal and contract templates (13 December)
+
+- New proposal layout from `templates/proposal-template.md` with customer obligations, team allocation, milestones and payment terms; validity can be set with `approve.py approve --valid-until`.
+- `approve.py contract ID` writes a contract draft from `templates/contract-template.md` for an approved proposal (ADR-072, proposed).
+- Appendix A (hours per task) is not rendered until the owner decides to show effort to customers.
+
 ## Language and file names (12 December, owner's instruction)
 
 All documentation shall be in English. The whole V4 package has been translated, and `ENDRINGSLOGG-V4.md` has been renamed to `CHANGELOG.md`. The document files now have English names:

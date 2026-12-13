@@ -6,6 +6,7 @@ import json
 from decimal import Decimal
 from pathlib import Path
 
+from .config import setting
 from .pricing import Component, CostModel
 
 MOCKDATA_DIR = Path(__file__).resolve().parents[2] / "ScopePilot_dokumentasjon_v04" / "mockdata"
@@ -34,6 +35,12 @@ def team_availability() -> dict:
         "weeklyHours": team["weeklyHours"],
         "people": [{field: person[field] for field in fields} for person in team["people"]],
     }
+
+
+def company_profile() -> dict:
+    """Company details and default terms; COMPANY_PROFILE in .env can point to a private file."""
+    path = Path(setting("COMPANY_PROFILE") or MOCKDATA_DIR / "company-profile.json")
+    return json.loads(path.read_text(encoding="utf-8"))
 
 
 def cost_rates() -> dict[str, Decimal]:

@@ -9,11 +9,24 @@ from __future__ import annotations
 
 import re
 from datetime import date, timedelta
+from pathlib import Path
 
 from . import mockdata
 
-VALIDITY_DAYS = 14
-VAT_LINE = "All prices in EUR, excluding VAT."
+TEMPLATE_DIR = Path(__file__).resolve().parents[2] / "templates"
+# What the agent gets. The other fields are only rendered, by code.
+AGENT_FIELDS = (
+    "project_name", "customer_name", "date", "valid_until", "proposal_version",
+    "requirements", "exclusions", "assumptions", "timeline", "price",
+)
+COMPANY_FIELDS = (
+    "company_name", "company_address", "company_org_no", "reference_person",
+    "signatory_name", "signatory_role", "signatory_email",
+)
+ROLE_NAMES = {
+    "senior": "Senior developer", "mid": "Developer", "junior": "Junior developer",
+    "designer": "Designer", "tester": "Tester", "pm": "Project manager",
+}
 
 # Words that have no place in a customer proposal. A false hit blocks the draft,
 # which is the safe direction: the owner sees why.
@@ -22,6 +35,10 @@ FORBIDDEN = re.compile(
     r"risks?|findings?|man[- ]?hours?|\d+(\.\d+)?\s*(h|hours?))\b|\binternal (note|plan|effort|review)",
     re.IGNORECASE,
 )
+
+
+class ProposalError(ValueError):
+    """Unusable proposal input. Safe to print."""
 
 
 def build_dto(
@@ -33,15 +50,37 @@ def build_dto(
     customer_name: str,
     today: date,
     version: str = "1",
+    project_id: str = "",
 ) -> dict:
     """Copy exactly the customer-facing fields. Nothing else may be added here."""
     requirements = scope.get("functional_requirements", []) + scope.get("non_functional_requirements", [])
-    timeline = (resource_plan or {}).get("timeline") or {}
+    plan = resource_plan or {}
+    timeline = plan.get("timeline") or {}
+    profile = mockdata.company_profile()
+    payment = profile["payment_terms"]
+    if sum(item["pct"] for item in payment["milestones"]) != 100:
+        raise ProposalError("The payment percentages in the company profile must sum to 100")
+
+    allocation: dict[str, int] = {}
+    for item in plan.get("assignments", []):
+        if isinstance(item, dict):
+            role = ROLE_NAMES.get(item["role"], item["role"])
+            allocation[role] = max(allocation.get(role, 0), item["allocation_percent"])
+    start = timeline.get("start_date")
+    milestones = [
+        {
+            "activity": phase["name"],
+            "duration_weeks": phase["duration_weeks"],
+            "week": (date.fromisoformat(phase["start_date"]) - date.fromisoformat(start)).days // 7 + 1,
+        }
+        for phase in plan.get("phases", [])
+        if start
+    ]
     return {
         "project_name": project_name,
         "customer_name": customer_name,
         "date": today.isoformat(),
-        "valid_until": (today + timedelta(days=VALIDITY_DAYS)).isoformat(),
+        "valid_until": (today + timedelta(days=profile["validity_days"])).isoformat(),
         "proposal_version": version,
         "requirements": [item["text"] for item in requirements],
         "exclusions": [item["text"] for item in scope.get("out_of_scope", [])],
@@ -52,34 +91,69 @@ def build_dto(
             "status": "preliminary",
         },
         "price": {"currency": pricing["currency"], "total_price": pricing["total_price"], "vat": "excluded"},
+        "project_id": project_id or "P-1",
+        "customer_obligations": profile["customer_obligations"],
+        "team": [{"role": role, "allocation": percent} for role, percent in allocation.items()],
+        "milestones": milestones,
+        "total_weeks": timeline.get("total_weeks"),
+        "payment_terms": payment,
+        "vat_note": profile["vat_note"],
+        "kickoff_duration": profile["kickoff_duration"],
+        "postsupport_duration": profile["postsupport_duration"],
+        "company": {key: profile[key] for key in COMPANY_FIELDS},
     }
+
+
+def bullets(items: list[str]) -> str:
+    return "\n".join(f"- {item}" for item in items) or "- None"
+
+
+def team_rows(team: list[dict]) -> str:
+    return "\n".join(f"| {row['role']} | {row['allocation']} % |" for row in team) or "| To be confirmed | |"
 
 
 def render(draft: dict, dto: dict) -> str:
-    """Fill the fixed template. Raises if a placeholder is left over."""
-    template = (mockdata.MOCKDATA_DIR / "proposal-template.md").read_text(encoding="utf-8")
-    body = template.partition("\n---\n")[0].rstrip() + "\n"
+    """The sections of templates/proposal-template.md, with the price as option A.
 
-    def bullets(items: list[str]) -> str:
-        return "\n".join(f"- {item}" for item in items) or "- None"
-
-    values = {
-        "project_name": dto["project_name"],
-        "customer_name": dto["customer_name"],
-        "date": dto["date"],
-        "valid_until": dto["valid_until"],
-        "proposal_version": dto["proposal_version"],
-        "summary": draft["summary"],
-        "scope_deliverables": bullets(draft["scope_deliverables"]),
-        "exclusions": bullets(dto["exclusions"] + [f"Assumption: {text}" for text in dto["assumptions"]]),
-        "timeline": draft["timeline"],
-        # The template already ends with the VAT line.
-        "price": draft["price"].replace(VAT_LINE, "").strip(),
-    }
-    placeholders = set(re.findall(r"\{\{(\w+)\}\}", body))
-    if missing := placeholders - set(values):
-        raise ValueError(f"The proposal template has unknown placeholders: {sorted(missing)}")
-    return re.sub(r"\{\{(\w+)\}\}", lambda match: values[match[1]], body)
+    Built in code because the template holds instructions next to its fields.
+    Appendix A and hours are left out: the customer is not shown effort.
+    """
+    company, price, payment = dto["company"], dto["price"], dto["payment_terms"]
+    milestones = "\n".join(
+        f"| {row['activity']} | {row['duration_weeks']} week(s) | Week {row['week']} |" for row in dto["milestones"]
+    ) or "| To be confirmed | | |"
+    end_week = f"Week {dto['total_weeks']}" if dto["total_weeks"] else "To be confirmed"
+    delivery = dto["timeline"]["end_date"] or "to be confirmed"
+    payments = "\n".join(f"- {item['pct']} %: {item['trigger']}" for item in payment["milestones"])
+    sections = [
+        f"**{company['company_name']}** · {company['company_address']} · {company['company_org_no']}  \n"
+        f"**Offer for {dto['customer_name']}: {dto['project_name']}**  \n"
+        f"Date: {dto['date']} | Our reference: {company['reference_person']} | "
+        f"Proposal version: {dto['proposal_version']} | Valid until: {dto['valid_until']} | "
+        f"Project ID: {dto['project_id']}",
+        f"## 1. Introduction\nThank you for the opportunity to make this offer to {dto['customer_name']}.",
+        f"## 2. Project overview\nProject ID {dto['project_id']}, {dto['project_name']}.\n\n{draft['summary']}",
+        f"## 3. Scope\n{bullets(draft['scope_deliverables'])}",
+        f"## 4. Exclusions\n{bullets(dto['exclusions'])}",
+        f"## 5. Assumptions\n{bullets(dto['assumptions'])}",
+        f"## 6. Customer obligations\n{bullets(dto['customer_obligations'])}",
+        f"## 7. Team and resources\n| Role | Allocation |\n| --- | --- |\n{team_rows(dto['team'])}",
+        "## 8. Timeline and milestones\n| Activity | Estimated duration | Time from project start |\n"
+        f"| --- | --- | --- |\n| Kickoff | {dto['kickoff_duration']} | Immediate |\n{milestones}\n"
+        f"| Final delivery and post-support | {dto['postsupport_duration']} | {end_week} |\n\n"
+        f"Estimated delivery date: {delivery}. The timeline is preliminary.",
+        f"## 9. Price\n| Item | Total |\n| --- | --- |\n| Fixed price | {price['currency']} {price['total_price']} |\n\n"
+        f"All prices are in {price['currency']} and exclude VAT. {dto['vat_note']}",
+        f"## 10. Payment terms\n{payments}\n\nInvoices are payable within {payment['payment_days']} days net.",
+        f"## 11. Validity\nThis offer is valid until {dto['valid_until']}.",
+        "## 12. Terms and appendices\nSubject to our Standard Terms of Sale for Software Development Services "
+        "(App. 1) and Code of Conduct (App. 2). App. 3 Process steps; App. 4 Delivery plan.",
+        f"## 13. Confidentiality\nThis document is the property of {company['company_name']} and confidential; "
+        "not to be disclosed to third parties without written permission.",
+        f"## Signature\nOn behalf of {company['company_name']}: Name {company['signatory_name']}, "
+        f"Role {company['signatory_role']}, Email {company['signatory_email']}, Date ________",
+    ]
+    return "\n\n".join(sections) + "\n"
 
 
 def disclosure_problems(document: str, dto: dict, pricing: dict) -> list[str]:
