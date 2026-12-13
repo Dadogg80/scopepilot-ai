@@ -14,6 +14,8 @@
 - `scripts/setup_financial_agent.py`: run once to give the Financial agent the function tool (the portal cannot).
 - `apply_single_ui_task` in `guards.py`: merges the estimate's UI tasks into one of at most 24 h.
 - The last step is a Risk & Quality review. Its report is internal; a blocking report stops the chain.
+- `scopepilot/proposal.py`: builds the Public Proposal DTO from a whitelist, checks the draft for internal information and renders it with `mockdata/proposal-template.md`. The draft is never sent.
+- `scopepilot/approvals.py` and `scripts/approve.py`: the owner's approval. A draft waits in `runs/approvals/` until it is approved, rejected or sent back; decisions go to `audit.jsonl`.
 - `scripts/run_chain.py`: runs the chain on golden case 01 and saves the result in `runs/` (gitignored). `--start-date YYYY-MM-DD` sets the project start for resource planning (default: next Monday).
 - `tests/`: run with `.venv/bin/pytest` from the root folder. Tests that call the real agents are skipped; run them with `.venv/bin/pytest -m llm`.
 

@@ -136,6 +136,20 @@ Agreed with the owner and incorporated in `02`–`09`, the agent files and `mock
 - Its report (`pass`, `pass_with_warnings` or `fail`) is internal. A blocking report stops the chain.
 - This is the light MVP version: one review after Financial, not the three described for the full agent.
 
+## Solution Architect v5 (13 December)
+
+- `solution-architect-agent` version 5 reuses a component only when a requirement asks for something in its `covers` list, and every reuse module needs a matching reuse mapping. Mirrored in `agents/Solution-Architect.md`.
+
+## Proposal draft in the chain (13 December)
+
+- `proposal-agent` (version 2) is the eighth and last step and is mirrored in `agents/Proposal.md`. It runs only when Risk & Quality does not block.
+- The code builds the Public Proposal DTO, checks the draft for internal information and renders it with `mockdata/proposal-template.md` (ADR-069, proposed). Nothing is sent.
+
+## Approval step (13 December)
+
+- A drafted proposal now ends the chain in `awaiting_approval`. The owner approves, rejects or asks for changes with `backend/scripts/approve.py`, and each decision is logged (`05-Workflows.md` chapter 10, ADR-070, proposed).
+- Covers T-031 (red margin needs explicit approval), T-033 (a rejection releases nothing) and T-015 as far as a changed document voids the approval.
+
 ## Language and file names (12 December, owner's instruction)
 
 All documentation shall be in English. The whole V4 package has been translated, and `ENDRINGSLOGG-V4.md` has been renamed to `CHANGELOG.md`. The document files now have English names:

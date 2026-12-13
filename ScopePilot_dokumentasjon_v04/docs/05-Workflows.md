@@ -126,3 +126,21 @@ flowchart TD
 ```
 
 Risk & Quality is light in the MVP: one review after Financial. It flags red margin, missing exclusions and estimates that deviate. The full flow earlier in the document applies later.
+
+## 10. Approval step in the MVP (implemented 13 December 2026)
+
+A run that drafts a proposal ends in `awaiting_approval`. The request is stored as files under `runs/approvals/` (ADR-055, ADR-070) and shows the customer view and the internal view: price, cost, margin, floor price, timeline, Risk & Quality findings, assumptions and code overrides.
+
+| Decision | Result | Requirements |
+| --- | --- | --- |
+| Approve | `approved`, and `approved.md` is written | Each warning is accepted by name (yellow or red margin, price below floor, Risk & Quality warnings, missing resource plan), with a justification. The proposal has not expired and the draft is unchanged |
+| Reject | `needs_revision` | A comment |
+| Request changes | `needs_revision` | A comment |
+
+Every decision is appended to `audit.jsonl` with who, when, decision, comment, accepted warnings, version and a SHA-256 of the document. A blocked run (blocking Risk & Quality report or blocked draft) creates no request. If the approved document is changed, the approval no longer counts. Nothing is sent by this step.
+
+```bash
+python backend/scripts/approve.py list
+```
+
+Not yet built: automatic revision after `needs_revision` (run the chain again, which gives a new version) and invalidating an approval when the scope changes in a later run.

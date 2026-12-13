@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "backend"))
 
 from scopepilot import mockdata  # noqa: E402
-from scopepilot import telemetry  # noqa: E402
+from scopepilot import approvals, telemetry  # noqa: E402
 from scopepilot.agents.foundry_client import describe_error  # noqa: E402
 from scopepilot.orchestrator import run_chain  # noqa: E402
 
@@ -26,7 +26,15 @@ def main() -> int:
 
     traced = telemetry.configure()
     try:
-        result = run_chain(mockdata.golden_transcript(), start_date=arguments.start_date)
+        result = run_chain(
+            mockdata.golden_transcript(),
+            start_date=arguments.start_date,
+            customer_name="Fjordvik Reiseservice",
+            project_name="Customer portal",
+            proposal_version=approvals.next_version(
+                ROOT / "runs" / "approvals", "Fjordvik Reiseservice", "Customer portal"
+            ),
+        )
     except Exception as error:
         print(describe_error(error))
         return 1
@@ -37,6 +45,10 @@ def main() -> int:
     runs.mkdir(exist_ok=True)
     path = runs / f"{datetime.now():%Y%m%d-%H%M%S}.json"
     path.write_text(json.dumps(result, indent=2, ensure_ascii=False), encoding="utf-8")
+
+    proposal = result.get("proposal", {})
+    if "document" in proposal:
+        approvals.create_request(runs / "approvals", result)
 
     meeting, scope = result["meeting_intelligence"], result["scope_requirements"]
     print(f"Status: {result['status']}")
@@ -78,6 +90,10 @@ def main() -> int:
         print(f"Risk & Quality: {review['status']}, {len(findings)} findings (internal)")
         for finding in findings:
             print(f"  {finding['severity']}: {finding['description']}")
+    if proposal:
+        print(f"Proposal: {proposal['status']}")
+        if "document" in proposal:
+            print(f"  Waiting for your approval: python backend/scripts/approve.py show {result['run_id'][:8]}")
     for reason in result["guard_overrides"]:
         print(f"  Guard override: {reason}")
     print(f"Saved to {path.relative_to(ROOT)}")

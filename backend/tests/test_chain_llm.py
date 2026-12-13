@@ -5,7 +5,7 @@ from datetime import date
 
 import pytest
 
-from scopepilot import mockdata
+from scopepilot import approvals, mockdata
 from scopepilot.agents.foundry_client import setting
 from scopepilot.guards import is_ui_task
 from scopepilot.orchestrator import run_chain
@@ -140,15 +140,21 @@ def estimate_deviations(scope: dict, architecture: dict, estimate: dict) -> list
 
 
 @pytest.mark.llm
-def test_chain_on_golden_case():
+def test_chain_on_golden_case(tmp_path):
     if not setting("FOUNDRY_PROJECT_ENDPOINT"):
         pytest.skip("FOUNDRY_PROJECT_ENDPOINT is not set")
 
-    result = run_chain(mockdata.golden_transcript(), market="ES-IT", start_date=date(2027, 1, 4))
+    result = run_chain(
+        mockdata.golden_transcript(),
+        market="ES-IT",
+        start_date=date(2027, 1, 4),
+        customer_name="Fjordvik Reiseservice",
+        project_name="Customer portal",
+    )
 
     assert set(result["meeting_intelligence"]) == MEETING_KEYS
     assert set(result["scope_requirements"]) == SCOPE_KEYS
-    assert result["status"] == "ready", result["blocking_reasons"]  # scope or review
+    assert result["status"] == "awaiting_approval", result["blocking_reasons"]  # scope, review or proposal
 
     assert set(result["solution_architecture"]) == ARCHITECTURE_KEYS
     problems = golden_deviations(result["meeting_intelligence"], result["scope_requirements"])
@@ -166,3 +172,14 @@ def test_chain_on_golden_case():
 
     review = result["risk_quality"]
     assert (review["status"], review["blocking"]) == ("pass_with_warnings", False), review["findings"]
+
+    proposal = result["proposal"]
+    assert proposal["status"] == "draft", proposal.get("problems")
+    assert "4048.50" in proposal["document"]
+
+    request = approvals.create_request(tmp_path, result)
+    assert request["status"] == "awaiting_approval"
+    codes = tuple(item["code"] for item in request["required_acknowledgements"])
+    assert "risk_warnings" in codes
+    approved = approvals.decide(tmp_path, request["id"], "approve", "test", "live test", codes)
+    assert approved["status"] == "approved" and approvals.is_approval_valid(tmp_path, request["id"])

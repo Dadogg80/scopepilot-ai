@@ -1,0 +1,124 @@
+from datetime import date
+
+import pytest
+
+from scopepilot import orchestrator
+from scopepilot.proposal import build_dto, check_draft
+from scopepilot.pricing_tool import price_estimate
+
+from test_financial import GOLDEN
+
+PRICING = price_estimate(GOLDEN, "ES-IT")
+SCOPE = {
+    "status": "ready",
+    "blocking_reasons": [],
+    "project_overview": "internal overview",
+    "functional_requirements": [{"id": "FR-1", "text": "Customers log in and see their bookings."}],
+    "out_of_scope": [{"id": "OS-1", "text": "Mobile app."}],
+    "assumptions": [{"id": "A-1", "text": "The portal is used in a web browser."}],
+}
+PLAN = {"timeline": {"start_date": "2027-01-04", "end_date": "2027-02-26"}, "assignments": ["secret"]}
+
+
+def dto():
+    return build_dto(SCOPE, PLAN, PRICING, project_name="Portal", customer_name="Fjordvik", today=date(2026, 12, 13))
+
+
+def draft(**changes):
+    return {
+        "status": "draft",
+        "summary": "A simple customer portal.",
+        "scope_deliverables": ["A portal where customers see their bookings."],
+        "timeline": "Planned from 2027-01-04 to 2027-02-26, preliminary.",
+        "price": "The total price is EUR 4048.50. All prices in EUR, excluding VAT.",
+        "price_total": "4048.50",
+        "warnings": [],
+        **changes,
+    }
+
+
+def test_the_dto_holds_only_whitelisted_fields():
+    built = dto()
+
+    assert set(built) == {
+        "project_name", "customer_name", "date", "valid_until", "proposal_version",
+        "requirements", "exclusions", "assumptions", "timeline", "price",
+    }
+    assert built["price"] == {"currency": "EUR", "total_price": "4048.50", "vat": "excluded"}
+    assert built["valid_until"] == "2026-12-27"
+    text = str(built)
+    assert not any(secret in text for secret in ("secret", "internal overview", "2309.56", "42.95"))
+
+
+def test_a_clean_draft_is_rendered():
+    document, problems = check_draft(draft(), dto(), PRICING)
+
+    assert problems == []
+    assert document.count("All prices in EUR, excluding VAT.") == 1
+    assert "- Mobile app." in document and "- Assumption: The portal is used in a web browser." in document
+    assert "{{" not in document and "Rules for the template" not in document
+
+
+@pytest.mark.parametrize(
+    "changes",
+    [
+        {"status": "blocked"},
+        {"warnings": [{"id": "W-1", "severity": "warning", "text": "unexpected field"}]},
+        {"price_total": "4048.5"},
+        {"price": "The total price is EUR 5000.00."},
+        {"summary": "Our margin is healthy."},
+        {"summary": "This takes 66 hours."},
+        {"summary": "Our cost is 2,309.56."},
+        {"summary": "Add EUR 500 for extras."},
+        {"summary": "Kari Senior leads the work."},
+        {"timeline": "Delivery by 2027-01-15."},
+    ],
+)
+def test_anything_else_is_blocked(changes):
+    document, problems = check_draft(draft(**changes), dto(), PRICING)
+    assert document is None and problems
+
+
+def run(monkeypatch, review, proposal):
+    sent = {}
+
+    def fake_call(name, content, tools=None):
+        sent[name] = content
+        if name == "estimation-agent":
+            return GOLDEN
+        if name == "financial-agent":
+            tools["calculate_pricing"](market="ES-IT")
+            return {}
+        replies = {"scope-requirements-agent": SCOPE, "risk-quality-agent": review, "proposal-agent": proposal}
+        return replies.get(name, {})
+
+    monkeypatch.setattr(
+        orchestrator, "setting", lambda name, default="": "" if name == "RESOURCE_PLANNING_AGENT_NAME" else default
+    )
+    monkeypatch.setattr(orchestrator, "call_agent", fake_call)
+    return orchestrator.run_chain("transcript", customer_name="Fjordvik", project_name="Portal"), sent
+
+
+PASS = {"status": "pass", "blocking": False, "findings": []}
+
+
+def test_the_proposal_agent_gets_only_the_dto(monkeypatch):
+    clean = draft(timeline="The timeline will be confirmed after acceptance.")
+    result, sent = run(monkeypatch, PASS, clean)
+
+    assert set(sent["proposal-agent"]) == set(dto())
+    assert result["proposal"]["status"] == "draft" and "4048.50" in result["proposal"]["document"]
+    assert result["status"] == "awaiting_approval"
+
+
+def test_no_proposal_after_a_blocking_review(monkeypatch):
+    result, sent = run(monkeypatch, {"status": "fail", "blocking": True, "findings": []}, draft())
+
+    assert "proposal-agent" not in sent and "proposal" not in result
+
+
+def test_a_blocked_draft_blocks_the_chain(monkeypatch):
+    result, _ = run(monkeypatch, PASS, draft(price_total="1.00"))
+
+    assert result["status"] == "blocked"
+    assert result["proposal"]["status"] == "blocked" and "document" not in result["proposal"]

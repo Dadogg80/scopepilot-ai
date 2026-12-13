@@ -1,5 +1,6 @@
 """The orchestrator: Meeting Intelligence, Scope & Requirements, Solution Architect, Estimation,
-then Resource Planning, Financial and a Risk & Quality review.
+then Resource Planning, Financial, a Risk & Quality review and the Proposal draft. A drafted proposal ends the run in
+awaiting_approval: nothing is final until the owner decides (approvals.py).
 """
 
 from __future__ import annotations
@@ -12,6 +13,7 @@ from .agents.foundry_client import AgentError, call_agent, setting
 from .estimate_checks import check_estimate
 from .guards import apply_adr_066, apply_financial_flags, apply_risk_blocking, apply_single_ui_task
 from .plan_checks import check_plan
+from .proposal import build_dto, check_draft
 from .pricing_tool import price_estimate
 
 
@@ -20,11 +22,21 @@ def next_monday(today: date) -> date:
     return today + timedelta(days=7 - today.weekday())
 
 
-def run_chain(transcript: str, market: str = "ES-IT", start_date: date | None = None) -> dict:
+def run_chain(
+    transcript: str,
+    market: str = "ES-IT",
+    start_date: date | None = None,
+    customer_name: str = "",
+    project_name: str = "",
+    proposal_version: str = "1",
+) -> dict:
+    """Run the agents. A proposal is drafted only when both names are given."""
     run_id = str(uuid4())
     with telemetry.span("scopepilot.run_chain", {"run.id": run_id}) as current:
         with telemetry.token_totals(current):
             result = {"run_id": run_id, **_run_steps(transcript, market, start_date or next_monday(date.today()))}
+            if customer_name and project_name:
+                _propose(result, customer_name, project_name, proposal_version)
         current.set_attribute("chain.status", result["status"])
         current.set_attribute("chain.blocking_reasons_count", len(result["blocking_reasons"]))
         # A count only: the texts can hold customer data.
@@ -82,6 +94,36 @@ def _run_steps(transcript: str, market: str, start_date: date) -> dict:
     if reviewer := setting("RISK_QUALITY_AGENT_NAME", "risk-quality-agent"):
         _review(reviewer, scope, architecture, estimate, resource_plan, result)
     return result
+
+
+def _propose(result: dict, customer_name: str, project_name: str, version: str) -> None:
+    """Only after a review that does not block, and only from the public DTO."""
+    agent_name = setting("PROPOSAL_AGENT_NAME", "proposal-agent")
+    review = result.get("risk_quality")
+    if not agent_name or result["status"] != "ready" or not review or "financial" not in result:
+        return
+    pricing = result["financial"]["pricing"]
+    plan = None if result.get("resource_plan_problems") else result.get("resource_plan")
+    dto = build_dto(
+        result["scope_requirements"],
+        plan,
+        pricing,
+        project_name=project_name,
+        customer_name=customer_name,
+        today=date.today(),
+        version=version,
+    )
+    draft = call_agent(agent_name, dto)
+    with telemetry.span("proposal.check") as check:
+        document, problems = check_draft(draft, dto, pricing)
+        check.set_attribute("proposal.problems", len(problems))
+    if problems:
+        result["proposal"] = {"status": "blocked", "problems": problems, "draft": draft}
+        result["status"] = "blocked"
+        result["blocking_reasons"] = [f"Proposal: {problem}" for problem in problems]
+    else:
+        result["proposal"] = {"status": "draft", "document": document, "draft": draft}
+        result["status"] = "awaiting_approval"
 
 
 def _review(

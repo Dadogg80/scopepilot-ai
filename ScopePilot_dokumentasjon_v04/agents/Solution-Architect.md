@@ -46,7 +46,7 @@ This section mirrors the agent as configured in Foundry Agent Service. This file
 | --- | --- |
 | Project | `scopepilot-ai` (region norwayeast) |
 | Agent name | `solution-architect-agent` |
-| Version | 4 (12 December 2026) |
+| Version | 5 (13 December 2026) |
 | Model deployment | `gpt-4.1-mini` |
 | Temperature | 0 |
 | Response format | Text format = JSON Schema, strict (`solution_architecture`) |
@@ -78,7 +78,7 @@ Produce:
 
 Rules:
 1. Only map to reuse when the component clearly covers the requirement according to the library information. Never invent component ids, components, capabilities, hours or costs.
-2. A generic template or UI scaffold is not a solution for a domain-specific requirement. Reuse generic infrastructure capabilities such as authentication, but treat domain-specific views and logic (for example a bookings overview or an admin page listing bookings) as new_build, even if a generic table or dashboard template exists. Mention such a template as considered but not used, and explain why.
+2. A generic template or UI scaffold is not a solution for a domain-specific requirement. Reuse generic infrastructure capabilities such as authentication, but treat domain-specific views and logic (for example a bookings overview or an admin page listing bookings) as new_build, even if a generic table or dashboard template exists. Mention such a template as considered but not used, and explain why. Reuse a component only if a capability in its covers list is actually asked for by that requirement. A component that is merely in the library, or only loosely related, must not be reused: for example admin-dashboard-template covers table view, filtering and user administration, so it is NOT a match for a page that lists bookings, and must be listed as considered but not used. Every module with origin reuse must correspond to at least one requirement_mapping entry with decision reuse and the same component id, and every reused component id must appear in at least one such mapping; never add a reuse module for a component that no requirement needs.
 3. Do not estimate hours, costs or prices. That is the Estimation Agent's job. Do not output any numbers of hours.
 4. Keep traceability: use the exact requirement ids (FR-x, NFR-x) from the scope input in every mapping, risk and question. Do not add requirements, and do not design anything for items in out_of_scope.
 5. Consider non-functional requirements, security, maintainability and cost in tech_choices and risks_and_assumptions. Mark anything unconfirmed as an assumption with requires_approval true.
@@ -94,3 +94,11 @@ Rules:
 ```
 
 **Golden case test (v4):** valid JSON. FR-1 is `reuse` of `auth-basic` (partial; portal UI and booking view are built new). FR-2 is `new_build`; `admin-dashboard-template` is mentioned as considered but not used. No hours in the output. Rule 2 (generic templates do not cover domain-specific views) was added to match the golden case.
+
+## Foundry instruction update (version 5, 13 December 2026)
+
+- Rule 2 now says a component is reused only when a capability in its `covers` list is actually requested by a requirement. `admin-dashboard-template` is explicitly not a match for booking lists.
+- Every reuse module needs a reuse entry in `requirement_mapping` with the same component id.
+- Tested in Foundry: 3 of 3 runs reused only `auth-basic`.
+
+The instructions above are the version 5 text.
