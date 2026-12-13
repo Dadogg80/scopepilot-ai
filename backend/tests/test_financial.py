@@ -145,18 +145,6 @@ def test_default_start_is_the_next_monday(today, expected):
     assert orchestrator.next_monday(today) == expected
 
 
-def test_a_large_merge_is_priced_both_ways(monkeypatch):
-    split = {"tasks": [dict(t, name="Portal UI") if t["hours"] == 24 else t for t in GOLDEN["tasks"]]}
-    split["tasks"].append(dict(task("mid", 36), name="Admin UI"))
-    monkeypatch.setitem(GOLDEN, "tasks", split["tasks"])
-
-    result, _ = chain(monkeypatch, use_tool=True)
-
-    assert result["ui_hours_review"]["removed_hours"] == 36
-    assert result["financial"]["pricing"]["total_price"] == "4048.50"
-    assert result["ui_hours_review"]["price_without_merge"] == "5704.50"
-
-
 def test_the_flags_come_from_the_calculator():
     pricing = price_estimate(GOLDEN, "ES-IT")
     wrong = {"margin_status": "red", "approval_required": True, "below_floor": False}

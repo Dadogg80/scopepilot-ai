@@ -48,7 +48,7 @@ def price_estimate(estimate: dict, market: str) -> dict:
         if task["type"] == "new_build"
     ]
     reuse = [mockdata.component(task["component_id"]) for task in estimate["tasks"] if task["type"] == "reuse"]
-    quote = calculate_quote(mockdata.cost_rates(), mockdata.client_rates(market), new_work, reuse)
+    quote = calculate_quote(mockdata.cost_rates(market), mockdata.client_rates(market), new_work, reuse)
 
     result = {name: str(value) if isinstance(value, Decimal) else value for name, value in asdict(quote).items()}
     result.pop("margin")

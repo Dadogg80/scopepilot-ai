@@ -7,7 +7,7 @@ from decimal import Decimal
 from pathlib import Path
 
 from .config import setting
-from .pricing import Component, CostModel
+from .pricing import Component, CostModel, hourly_cost
 
 MOCKDATA_DIR = Path(__file__).resolve().parents[2] / "ScopePilot_documentation_v04" / "mockdata"
 
@@ -43,13 +43,15 @@ def company_profile() -> dict:
     return json.loads(path.read_text(encoding="utf-8"))
 
 
-def cost_rates() -> dict[str, Decimal]:
-    rates: dict[str, Decimal] = {}
-    for person in _load("team.json")["people"]:
-        role, rate = person["role"], person["costRatePerHour"]
-        if rates.setdefault(role, rate) != rate:
-            raise ValueError(f"Several internal hourly costs for role '{role}'")
-    return rates
+def cost_rates(market: str = "ES-IT") -> dict[str, Decimal]:
+    """Internal hourly cost per role for a market, from that market's salaries."""
+    bases = _load("cost-bases.json")
+    if bases["currency"] != _load("rate-cards.json")["currency"]:
+        raise ValueError("Cost base and rate card use different currencies")
+    if market not in bases["markets"]:
+        raise ValueError(f"Unknown market '{market}'")
+    model = cost_model()
+    return {role: hourly_cost(salary, model) for role, salary in bases["markets"][market]["monthlySalary"].items()}
 
 
 def client_rates(market: str) -> dict[str, Decimal]:

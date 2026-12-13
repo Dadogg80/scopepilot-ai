@@ -40,11 +40,6 @@ def required_acknowledgements(result: dict) -> list[dict]:
     findings = result.get("risk_quality", {}).get("findings", [])
     if findings:
         required.append({"code": "risk_warnings", "text": f"Risk & Quality has {len(findings)} warning(s)."})
-    if review := result.get("ui_hours_review"):
-        text = f"The UI merge removed {review['removed_hours']} h of estimated work."
-        if "price_without_merge" in review:
-            text += f" Without the merge the price would be {review['price_without_merge']} {pricing['currency']}."
-        required.append({"code": "ui_hours_removed", "text": text})
     if result.get("resource_plan_problems"):
         required.append({"code": "no_valid_plan", "text": "The resource plan failed its checks; no timeline."})
     return required
@@ -87,7 +82,6 @@ def create_request(store: Path, result: dict) -> dict:
             "assumptions": result["scope_requirements"].get("assumptions", []),
             "resource_plan_timeline": (result.get("resource_plan") or {}).get("timeline"),
             "guard_overrides": result.get("guard_overrides", []),
-            "ui_hours_review": result.get("ui_hours_review"),
         },
         "decision": None,
     }

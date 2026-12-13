@@ -14,7 +14,7 @@ from azure.identity import AzureCliCredential
 
 from .. import progress, telemetry
 from ..config import setting
-from ..estimate_checks import EstimateError
+from ..sizing import EstimateError
 from ..proposal import ProposalError
 from ..transcription import TranscriptionError
 

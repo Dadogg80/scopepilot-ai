@@ -1,0 +1,8 @@
+{
+  "note": "Synthetic monthly salaries per market in EUR. Hourly cost = salary x 1.14 x 1.14 x 12 / 1690 (cost model in team.json).",
+  "currency": "EUR",
+  "markets": {
+    "ES-IT": {"monthlySalary": {"senior": 5000, "mid": 2860, "junior": 2140, "designer": 3210, "tester": 2500, "pm": 4290}},
+    "NO-UK": {"monthlySalary": {"senior": 8500, "mid": 4860, "junior": 3640, "designer": 5460, "tester": 4250, "pm": 7290}}
+  }
+}

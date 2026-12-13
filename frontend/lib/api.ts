@@ -38,7 +38,6 @@ export type Result = {
   financial?: { pricing: Pricing; assessment?: { summary?: string } };
   risk_quality?: { status: string; findings: Finding[] };
   proposal?: { status: string; document?: string; problems?: string[] };
-  ui_hours_review?: { removed_hours: number; price_without_merge?: string };
 };
 
 export type Run = {

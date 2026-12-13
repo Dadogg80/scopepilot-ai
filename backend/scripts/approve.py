@@ -90,10 +90,6 @@ def show(request: dict, store: Path) -> None:
         print(f"assumption: {item['text']}")
     for note in basis["guard_overrides"]:
         print(f"guard override: {note}")
-    if review := basis.get("ui_hours_review"):
-        print(f"UI work as estimated, before the merge ({review['summed_hours']} h, {review['kept_hours']} h kept):")
-        for task in review["original_tasks"]:
-            print(f"  {task['hours']} h {task['name']} {task['requirement_ids']}")
     if request["decision"]:
         print(f"\nDecision: {json.dumps(request['decision'], ensure_ascii=False)}")
         if request["status"] == "approved" and not approvals.is_approval_valid(store, request["id"]):

@@ -38,61 +38,49 @@ Required. Checks the component list first. Reuse gives few integration hours, ne
 
 ## Foundry configuration (ADR-065)
 
-This section mirrors the agent as configured in Foundry Agent Service. This file is the source of truth, and the Foundry configuration must match it.
-
 | Setting | Value |
 | --- | --- |
-| Project | `scopepilot-ai` (region norwayeast) |
 | Agent name | `estimation-agent` |
-| Version | 8 (13 December 2026) |
+| Version | 12 (13 December 2026) |
 | Model deployment | `gpt-4.1-mini` |
 | Temperature | 0 |
-| Response format | Text format = JSON Schema, strict (`estimation_result`) |
-| Tools | None |
+| Response format | JSON Schema, strict (`estimation_counts`) |
 
-**Input:** one JSON message with `architecture` (the Solution Architect output) and `component_library` (the array from `mockdata/component-library.json`).
-
-**Checks in code** (`backend/scopepilot/estimate_checks.py`): the totals are recomputed from the tasks, `low_hours <= hours <= high_hours` must hold, and a reuse task must have the library's `integrationHoursOnReuse`. New-build UI tasks (role mid) are merged into one of at most 24 h (`apply_single_ui_task` in `guards.py`).
+**The agent counts, the code computes hours** (ADR-076): the output is view groups, data entities, backend capabilities and reused components. `backend/scopepilot/sizing.py` turns them into tasks and hours. Earlier versions estimated hours themselves and were unreliable (split UI tasks, then hours tuned to the golden case).
 
 **Instructions (exact text):**
 
 ```
-You are the Estimation agent in ScopePilot. You turn a solution architecture into an effort estimate in HOURS. You never set prices, rates, costs, margins or discounts; pricing is done by the Financial agent. Output only JSON that matches the response schema. All text you write is in English, except that you never translate quotes.
+You are the Estimation agent in ScopePilot. You turn a solution architecture into COUNTS of work items. You never output hours, days, prices, rates, costs, margins or discounts: the backend computes hours from your counts with a fixed size table, and the Financial agent and the calculator do the pricing. Output only JSON that matches the response schema. All text you write is in English, except that you never translate quotes.
 
-INPUT: a JSON object with two keys. architecture is a solution_architecture object (modules, requirement_mapping with decision reuse or new_build, component ids, build_description, rationale, risks). component_library is a list of reusable components, each with id, covers, integrationHoursOnReuse and integrationRole. Use only this input. If something is missing, add it to open_questions or assumptions; do not invent facts.
+INPUT: a JSON object with architecture (a solution_architecture object: modules, requirement_mapping with decision reuse or new_build, component ids, build_description, rationale) and component_library. Use only this input. If something is missing, add it to assumptions or open_questions; never invent facts.
 
-ROLES: only senior, mid, junior, designer, tester, pm.
-
-RULES
-1. Estimate concrete tasks, not vague areas. Every task has an id (T-1, T-2, ...), a name, a type (new_build or reuse), the requirement_ids it serves, one role, hours, low_hours, high_hours, and a one-sentence basis.
-2. Reuse first. For every requirement_mapping entry with decision reuse, create exactly ONE task of type reuse with component_id set. Its hours are exactly the component's integrationHoursOnReuse and its role is the component's integrationRole. Never estimate the original build effort of a reused component. A reuse entry with partial coverage does NOT by itself create extra work: add a separate new_build task for the uncovered part only if the architecture names concrete uncovered work for that requirement (for example in build_description); never invent uncovered features such as registration or profile management. The uncovered work of a partial reuse is never a task of its own per requirement: its UI part goes into the single UI development task of rule 4(a), its backend or data part into the single API and data model task of rule 4(c), and the requirement id is listed in those tasks.
-3. For decision new_build, estimate from scratch. Group tightly related work into one task. Never count the same work twice: a requirement covered by one task must not appear again in another task. Do not create separate tasks for work that is already inside a reuse task.
-4. Always include ALL of these new_build tasks when the project has any custom functionality, each as its own task: (a) UI development, role mid: exactly ONE task that covers ALL new screens and views of ALL new_build requirements and all user groups together, listing every such requirement id in requirement_ids (never one UI task per view, per requirement or per user group), whenever there is any user interface (size it once with rule 5). This holds even when the architecture lists several UI modules, for example a customer portal and an admin page, or several requirements: that is still ONE UI task with ALL their requirement ids and a single total of at most 24 hours, never one UI task per module; (b) design, role designer, whenever there is any user interface; (c) API endpoints and data model, including database setup and deployment configuration, role mid; (d) testing and quality assurance, role tester; (e) project management, role pm. UI development, design and API work are three separate tasks and none of them replaces another. Each piece of work is counted exactly once: never create a task per requirement, per view or per user group, and never a combined task such as "UI and backend" for one requirement, because that double counts the work already in the UI task and the API task. The new_build tasks are exactly the five of this rule (UI, design, API and data model, testing, project management). Authentication, database and deployment are never forgotten even if the customer did not mention them: authentication is either a reuse task or a new_build task; database and deployment are included in the API and data model task.
-5. Typical sizing for a small project (adjust up or down only with a stated reason in basis). UI development, role mid: a simple list or detail view for one user group is 12 h; a full data view with tables, filtering, forms or a calendar is 18 h; the single UI task that covers views for more than one user group (for example a customer-facing view plus an admin view) is the upper end, 24 h in total, not per view. API endpoints for a small portal 12 h mid; design 10 h designer; testing 12 h tester (roughly 15 to 20 percent of new development hours); project management 8 h pm (roughly 10 to 12 percent of total hours). Senior hours are used for architecture-critical or reuse integration work.
-6. Hours are base hours WITHOUT any buffer. Never add a buffer into hours. Report the standard buffer percentages in the buffer object (new_build_percent 15, reuse_percent 5); Financial applies them.
-7. Uncertainty: for each task low_hours <= hours <= high_hours. Use a range of roughly minus 20 percent and plus 30 percent for new_build; for reuse use low = hours and high = hours + 1. No false precision: hours are whole numbers.
-8. Do not fabricate productivity data or benchmarks. The basis must be a plain reason, for example the number of views or endpoints.
-9. totals_by_role has one entry for each of the six roles (use 0 when unused) with new_build_hours and reuse_hours, summed exactly from the tasks. totals gives the sum of all new_build hours and all reuse hours. Check that the sums match the tasks before answering.
-10. assumptions lists what you assumed (for example expected number of views or endpoints). open_questions lists things that would change the estimate (for example number of users and bookings, end date, integrations). Neither blocks the estimate; always return an estimate.
-11. Excluded or deferred items (for example a mobile app) are never estimated.
+WHAT TO COUNT. Count only what the architecture contains, and count each piece of work exactly once. Excluded or deferred items are never counted.
+1. reuse_items: one entry per requirement_mapping entry with decision reuse (id R-1, R-2, ..., component_id from the mapping, requirement_ids). Never count the original build effort of a reused component. Work that a partial reuse does not cover is counted in the groups below, and only if the architecture names that work; it is never an extra reuse item.
+2. ui_view_groups: one entry (id UI-1, UI-2, ...) per group of related screens for one user group or product area, for example the end-user screens or the admin screens. Not one per view and not one per requirement. view_count is the number of distinct screens or views in the group, counted from the architecture and the requirements. complexity: simple = read-only lists or detail views; forms = tables with filtering or sorting, create or edit forms, booking-like actions; rich = calendars, drag and drop, dashboards, charts or many interactions. Use an empty list if there is no user interface.
+3. backend_core: entity_count is the number of distinct data entities, meaning things the system stores such as users, items, orders or classes, not views, that the new_build modules handle; entities lists their names; requirement_ids lists the requirements served. Set entity_count to 0 and leave the lists empty only if there is no custom functionality.
+4. backend_capabilities: one entry (id BE-1, BE-2, ...) for each separate capability with real backend logic beyond plain create, read, update and list. kind: business_rules (capacity limits, cancellation rules, scheduling, validation workflows, calculations), integration (an external system or API), scheduled_job (recurring or time-triggered processing), notification (email, SMS or push messages) or import (loading data from a file or another system). size: small = one straightforward function; medium = several rules or one external service; large = complex multi-step logic or several external systems. Never list plain data handling here, it is part of backend_core.
+5. Every entry lists the requirement ids it serves. A requirement id may appear in several entries because each entry holds different work.
+6. assumptions lists what you assumed, for example the expected number of views or entities. open_questions lists things that would change the counts, for example number of users, integrations or end date. Neither blocks the result; always return a result.
+7. Do not output hours, days, costs or prices anywhere, not even in text.
 ```
 
-**JSON schema** (`estimation_result`, strict):
+**JSON schema:**
 
 ```json
 {
   "type": "object",
   "additionalProperties": false,
   "required": [
-    "tasks",
-    "totals_by_role",
-    "totals",
-    "buffer",
+    "ui_view_groups",
+    "backend_core",
+    "backend_capabilities",
+    "reuse_items",
     "assumptions",
     "open_questions"
   ],
   "properties": {
-    "tasks": {
+    "ui_view_groups": {
       "type": "array",
       "items": {
         "type": "object",
@@ -100,13 +88,78 @@ RULES
         "required": [
           "id",
           "name",
-          "type",
-          "component_id",
+          "user_group",
+          "complexity",
+          "view_count",
+          "requirement_ids"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "user_group": {
+            "type": "string"
+          },
+          "complexity": {
+            "type": "string",
+            "enum": [
+              "simple",
+              "forms",
+              "rich"
+            ]
+          },
+          "view_count": {
+            "type": "integer"
+          },
+          "requirement_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "backend_core": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "entity_count",
+        "entities",
+        "requirement_ids"
+      ],
+      "properties": {
+        "entity_count": {
+          "type": "integer"
+        },
+        "entities": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "requirement_ids": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "backend_capabilities": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "additionalProperties": false,
+        "required": [
+          "id",
+          "name",
+          "kind",
+          "size",
           "requirement_ids",
-          "role",
-          "hours",
-          "low_hours",
-          "high_hours",
           "basis"
         ],
         "properties": {
@@ -116,17 +169,22 @@ RULES
           "name": {
             "type": "string"
           },
-          "type": {
+          "kind": {
             "type": "string",
             "enum": [
-              "new_build",
-              "reuse"
+              "business_rules",
+              "integration",
+              "scheduled_job",
+              "notification",
+              "import"
             ]
           },
-          "component_id": {
-            "type": [
-              "string",
-              "null"
+          "size": {
+            "type": "string",
+            "enum": [
+              "small",
+              "medium",
+              "large"
             ]
           },
           "requirement_ids": {
@@ -135,92 +193,35 @@ RULES
               "type": "string"
             }
           },
-          "role": {
-            "type": "string",
-            "enum": [
-              "senior",
-              "mid",
-              "junior",
-              "designer",
-              "tester",
-              "pm"
-            ]
-          },
-          "hours": {
-            "type": "integer"
-          },
-          "low_hours": {
-            "type": "integer"
-          },
-          "high_hours": {
-            "type": "integer"
-          },
           "basis": {
             "type": "string"
           }
         }
       }
     },
-    "totals_by_role": {
+    "reuse_items": {
       "type": "array",
       "items": {
         "type": "object",
         "additionalProperties": false,
         "required": [
-          "role",
-          "new_build_hours",
-          "reuse_hours"
+          "id",
+          "component_id",
+          "requirement_ids"
         ],
         "properties": {
-          "role": {
-            "type": "string",
-            "enum": [
-              "senior",
-              "mid",
-              "junior",
-              "designer",
-              "tester",
-              "pm"
-            ]
+          "id": {
+            "type": "string"
           },
-          "new_build_hours": {
-            "type": "integer"
+          "component_id": {
+            "type": "string"
           },
-          "reuse_hours": {
-            "type": "integer"
+          "requirement_ids": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
           }
-        }
-      }
-    },
-    "totals": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "new_build_hours",
-        "reuse_hours"
-      ],
-      "properties": {
-        "new_build_hours": {
-          "type": "integer"
-        },
-        "reuse_hours": {
-          "type": "integer"
-        }
-      }
-    },
-    "buffer": {
-      "type": "object",
-      "additionalProperties": false,
-      "required": [
-        "new_build_percent",
-        "reuse_percent"
-      ],
-      "properties": {
-        "new_build_percent": {
-          "type": "integer"
-        },
-        "reuse_percent": {
-          "type": "integer"
         }
       }
     },
@@ -265,20 +266,3 @@ RULES
   }
 }
 ```
-
-## Known deviation: split and doubled UI tasks (13 December 2026)
-
-**What happens:** despite rule 4, the model emits one `UI and Backend` task per view and, in addition, a combined UI task for the same requirements. Replaying one architect output three times gave three mid UI tasks every time: 18 + 18 + 24, 40 + 40 + 24 and 18 + 18 + 24 h.
-
-**Root cause:** a model compliance failure (`gpt-4.1-mini`), not a schema or code error. Tightening the instruction (versions 4, 6 and 7) has not removed it. The per-view tasks also include backend work, which overlaps the separate API task.
-
-**Handling:** `apply_single_ui_task` merges them into one task of at most 24 h. It cannot tell duplicated work from different work, so when it removes more than 8 h the owner must accept `ui_hours_removed` when approving, with the original tasks and the price without the merge in view (ADR-071).
-
-## Foundry instruction update (version 8, 13 December 2026)
-
-- Uncovered work from a partial reuse never becomes its own task per requirement: UI work goes in the single UI task (24 h) and backend and data work in the single API task (12 h).
-- A combined "UI and backend" task per requirement or view is forbidden.
-- On the golden case, `new_build` is exactly five tasks: UI 24, design 10, API 12, testing 12 and project management 8 h, with 4 h reuse.
-- Tested in Foundry on real Solution Architect (version 5) output: 3 of 3 runs gave 66 + 4 h.
-
-The instructions above are the version 8 text. This addresses the known deviation above; the merge in code stays as a safety net.

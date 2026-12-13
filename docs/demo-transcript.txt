@@ -1,0 +1,13 @@
+[00:00] Speaker 1: We are Nordlys Trening, a gym chain with three centres. We want a member portal instead of phone calls and spreadsheets.
+[00:12] Speaker 2: What should members be able to do?
+[00:15] Speaker 1: Log in with email and password, see the schedule for group classes at all three centres, book and cancel a class, and see their own bookings.
+[00:31] Speaker 2: Any rules for booking?
+[00:34] Speaker 1: Classes have a limited number of places. When a class is full there is a waiting list, and the first one gets the place automatically. You must cancel two hours before.
+[00:52] Speaker 1: Members should get an email reminder the day before, and when they move up from the waiting list.
+[01:02] Speaker 2: And for your staff?
+[01:05] Speaker 1: Instructors need to see who is booked on their classes and mark attendance. An administrator sets up classes and instructors.
+[01:20] Speaker 1: We must import our existing member list from a spreadsheet, once.
+[01:28] Speaker 2: Payment or a mobile app?
+[01:31] Speaker 1: No payment in the portal, and no mobile app now. A web page that works on phones is enough.
+[01:40] Speaker 2: When do you need it?
+[01:43] Speaker 1: Before the spring season if possible, but we have not set a date.

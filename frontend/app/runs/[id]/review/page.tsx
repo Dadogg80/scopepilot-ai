@@ -13,7 +13,6 @@ const LABELS: Record<string, string> = {
   red_margin: "I accept a red margin",
   below_floor: "I accept a price below the floor",
   risk_warnings: "I have read the Risk & Quality warnings",
-  ui_hours_removed: "I accept that UI work was removed from the estimate",
   no_valid_plan: "I accept that there is no valid resource plan",
 };
 
@@ -60,7 +59,6 @@ export default function Review() {
   const result = run?.result;
   const pricing = result?.financial?.pricing;
   const findings = result?.risk_quality?.findings ?? [];
-  const removed = result?.ui_hours_review;
   return (
     <div className="space-y-5">
       <Link href={`/runs/${id}`} className="underline">Back to the run</Link>
@@ -116,11 +114,10 @@ export default function Review() {
                   </tbody></table>
                 </div>
               )}
-              {(findings.length > 0 || removed) && (
+              {findings.length > 0 && (
                 <div className="card space-y-2">
                   <h3>Warnings</h3>
                   {findings.map((f) => <p key={f.id} className="flex items-start gap-2 text-sm"><Chip status={f.severity} /><span>{f.description}</span></p>)}
-                  {removed && <p className="text-sm">{removed.removed_hours} h of UI work removed{removed.price_without_merge && `; without the merge the price would be ${removed.price_without_merge}`}.</p>}
                 </div>
               )}
             </aside>

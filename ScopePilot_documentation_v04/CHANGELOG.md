@@ -186,6 +186,11 @@ Agreed with the owner and incorporated in `02`–`09`, the agent files and `mock
 
 - The contract has its own page: customer registration number and address, a confirmation, download, print to PDF and a way back to the dashboard. Maintainer comments are no longer shown in the draft.
 
+## Hours from counts, cost per market (13 December)
+
+- `estimation-agent` version 12 returns counts; `sizing.py` computes hours (ADR-076). The UI merge guard is gone.
+- Internal cost per market from `mockdata/cost-bases.json`: NO-UK prices are no longer compared with low-cost salaries.
+
 ## Second design pass (13 December)
 
 - Dashboard with key figures, search, filters and run cards; live pipeline and charts on the run page; price split in review; dark mode; loading and empty states. `GET /runs` also returns the margin.

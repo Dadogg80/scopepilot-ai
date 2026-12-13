@@ -75,8 +75,6 @@ def main() -> int:
     if estimate := result.get("estimation"):
         totals = estimate["totals"]
         print(f"Estimate: {totals['new_build_hours']} h new_build, {totals['reuse_hours']} h reuse (before buffer)")
-        for note in result["estimation_corrections"]:
-            print(f"  Corrected: {note}")
     if plan := result.get("resource_plan"):
         timeline = plan["timeline"]
         problems = result["resource_plan_problems"]
@@ -103,12 +101,6 @@ def main() -> int:
             print(f"  Waiting for your approval: python backend/scripts/approve.py show {result['run_id'][:8]}")
     for reason in result["guard_overrides"]:
         print(f"  Guard override: {reason}")
-    if review := result.get("ui_hours_review"):
-        price = review.get("price_without_merge")
-        print(
-            f"  NEEDS REVIEW: {review['removed_hours']} h of UI work removed"
-            + (f"; the price would be {price} without the merge" if price else "")
-        )
     print(f"Saved to {path.relative_to(ROOT)}")
     print(f"Run id: {result['run_id']} (tracing {'on' if traced else 'off'})")
     return 0

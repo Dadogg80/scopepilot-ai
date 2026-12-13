@@ -10,9 +10,9 @@ from uuid import uuid4
 
 from . import mockdata, telemetry
 from .agents.foundry_client import AgentError, call_agent, setting
-from .estimate_checks import check_estimate
-from .guards import apply_adr_066, apply_financial_flags, apply_risk_blocking, apply_single_ui_task, ui_hours_review
+from .guards import apply_adr_066, apply_financial_flags, apply_risk_blocking
 from .plan_checks import check_plan
+from .sizing import size_estimate
 from .proposal import AGENT_FIELDS, build_dto, check_draft
 from .pricing_tool import price_estimate
 
@@ -69,26 +69,19 @@ def _run_steps(transcript: str, market: str, start_date: date) -> dict:
         setting("SOLUTION_ARCHITECT_AGENT_NAME", "solution-architect-agent"),
         {"scope": scope, "component_library": library},
     )
-    estimate = call_agent(
+    counts = call_agent(
         setting("ESTIMATION_AGENT_NAME", "estimation-agent"),
         {"architecture": architecture, "component_library": library},
     )
-    with telemetry.span("estimate.check") as check:
-        estimate, corrections = check_estimate(estimate, library)
-        unmerged = estimate
-        estimate, ui_overrides = apply_single_ui_task(estimate)
-        if review := ui_hours_review(unmerged, estimate):
-            result["ui_hours_review"] = review
-            check.set_attribute("estimate.ui_hours_removed", review["removed_hours"])
-        result["guard_overrides"] = result["guard_overrides"] + ui_overrides
-        check.set_attribute("estimate.ui_tasks_merged", bool(ui_overrides))
-        check.set_attribute("estimate.corrections", len(corrections))
-        check.set_attribute("estimate.new_build_hours", estimate["totals"]["new_build_hours"])
-        check.set_attribute("estimate.reuse_hours", estimate["totals"]["reuse_hours"])
+    # The agent only counts. The hours are computed here.
+    with telemetry.span("estimate.size") as sizing:
+        estimate = size_estimate(counts, library)
+        sizing.set_attribute("estimate.new_build_hours", estimate["totals"]["new_build_hours"])
+        sizing.set_attribute("estimate.reuse_hours", estimate["totals"]["reuse_hours"])
 
     result["solution_architecture"] = architecture
+    result["estimation_counts"] = counts
     result["estimation"] = estimate
-    result["estimation_corrections"] = corrections
 
     resource_plan = None
     if planner := setting("RESOURCE_PLANNING_AGENT_NAME", "resource-planning-agent"):
@@ -96,9 +89,6 @@ def _run_steps(transcript: str, market: str, start_date: date) -> dict:
     if financial := setting("FINANCIAL_AGENT_NAME", "financial-agent"):
         result["financial"] = _price(financial, market, estimate, resource_plan)
         result["guard_overrides"] = result["guard_overrides"] + result["financial"].pop("overrides")
-        if "ui_hours_review" in result:
-            # So that the owner can weigh the merge in money, not only in hours.
-            result["ui_hours_review"]["price_without_merge"] = price_estimate(unmerged, market)["total_price"]
     if reviewer := setting("RISK_QUALITY_AGENT_NAME", "risk-quality-agent"):
         _review(reviewer, scope, architecture, estimate, resource_plan, result)
     return result

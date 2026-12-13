@@ -87,6 +87,7 @@ All significant product, technical and commercial decisions shall be documented 
 | ADR-073 | The MVP transcribes with the Azure AI Speech fast transcription API (post-meeting, nb-NO and en-US, diarization), signed in with `az login`, without a storage account. The Foundry resource is in Norway East, where this API is not offered, so it uses a Speech resource in Sweden Central (West Europe did not accept new customers), set in `SPEECH_ENDPOINT`, with the Cognitive Services User role. Refines ADR-047 | Proposed |
 | ADR-074 | The MVP API (ADR-062) is one local FastAPI process: runs execute in the background with file-based state, there is no login, it listens on 127.0.0.1, and other hosts and web origins are refused (CORS for localhost:3000). Authentication is required before any hosting | Proposed |
 | ADR-075 | The MVP frontend is a small Next.js app (App Router, TypeScript, Tailwind) in `frontend/` that only talks to the local API; it holds no business logic and no secrets. Hosting on Vercel waits until authentication exists | Proposed |
+| ADR-076 | The Estimation Agent outputs counts only and code computes the hours with a fixed sizing table. Internal cost comes from a cost base per market (`mockdata/cost-bases.json`), so cost and rates always belong to the same market. The UI merge guard of ADR-068 and ADR-071 is removed | Approved |
 
 The statuses have been reconstructed from the conversation. They shall not be read as formally approved ADR documents where we only discussed an alternative.
 

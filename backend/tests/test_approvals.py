@@ -136,17 +136,3 @@ def test_the_command_line(tmp_path, capsys):
     assert approve.main(["reject", "abc"], tmp_path) == 1
     assert approve.main(["approve", "abc", "--by", "Ivo"], tmp_path) == 0
 
-
-def test_removed_ui_hours_must_be_accepted(tmp_path):
-    given = result()
-    given["ui_hours_review"] = {
-        "summed_hours": 60, "kept_hours": 24, "removed_hours": 36, "price_without_merge": "1200.00",
-        "original_tasks": [],
-    }
-    request = approvals.create_request(tmp_path, given)
-
-    (needed,) = request["required_acknowledgements"]
-    assert needed["code"] == "ui_hours_removed" and "36 h" in needed["text"] and "1200.00" in needed["text"]
-    with pytest.raises(ApprovalError, match="ui_hours_removed"):
-        decide(tmp_path, comment="ok")
-    assert decide(tmp_path, comment="duplicates", accepted=("ui_hours_removed",))["status"] == "approved"
