@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 
 from scopepilot import orchestrator
-from scopepilot.proposal import AGENT_FIELDS, build_dto, check_draft
+from scopepilot.proposal import AGENT_FIELDS, build_dto, check_draft, milestone_rows, team_shares, weeks
 from scopepilot.pricing_tool import price_estimate
 
 from test_financial import GOLDEN
@@ -124,3 +124,23 @@ def test_a_blocked_draft_blocks_the_chain(monkeypatch):
 
     assert result["status"] == "blocked"
     assert result["proposal"]["status"] == "blocked" and "document" not in result["proposal"]
+
+
+def phase(name, start, end):
+    return {"name": name, "start_date": start, "end_date": end}
+
+
+def test_timeline_rows_come_from_the_phase_dates():
+    start, end = "2027-01-04", "2027-02-26"
+    rows = milestone_rows(
+        [phase("Delivery", start, end), phase("Build", "2027-01-25", "2027-02-12"), phase("Design", start, "2027-01-08")],
+        start,
+        end,
+    )
+    assert [(r["activity"], r["week"], r["duration_weeks"]) for r in rows] == [("Design", 1, 1), ("Build", 4, 3)]
+    assert (weeks(1), weeks(3)) == ("1 week", "3 weeks")
+
+
+def test_team_shares_sum_to_100():
+    shares = team_shares([{"role": role, "hours": 1} for role in ("mid", "tester", "pm")])
+    assert sorted(row["allocation"] for row in shares) == [33, 33, 34]

@@ -41,6 +41,54 @@ class ProposalError(ValueError):
     """Unusable proposal input. Safe to print."""
 
 
+def week_of(day: str, start: str) -> int:
+    """Calendar week number of a date, counting the start week as week 1."""
+    first = date.fromisoformat(start)
+    monday = first - timedelta(days=first.weekday())
+    return (date.fromisoformat(day) - monday).days // 7 + 1
+
+
+def milestone_rows(phases: list[dict], start: str | None, end: str | None) -> list[dict]:
+    """One row per phase, computed from its dates, not from the agent's week counts.
+
+    A phase that spans the whole project next to other phases (such as "Delivery"
+    or project management) is not a milestone and is left out.
+    """
+    if not start or not end:
+        return []
+    partial = [p for p in phases if (p["start_date"], p["end_date"]) != (start, end)]
+    rows = [
+        {
+            "activity": phase["name"],
+            "week": week_of(phase["start_date"], start),
+            "duration_weeks": week_of(phase["end_date"], start) - week_of(phase["start_date"], start) + 1,
+        }
+        for phase in partial or phases
+    ]
+    return sorted(rows, key=lambda row: row["week"])
+
+
+def team_shares(assignments: list) -> list[dict]:
+    """Each role's share of the total work, in whole percent that sum to 100."""
+    hours: dict[str, int] = {}
+    for item in assignments:
+        if isinstance(item, dict):
+            role = ROLE_NAMES.get(item["role"], item["role"])
+            hours[role] = hours.get(role, 0) + item["hours"]
+    total = sum(hours.values())
+    if not total:
+        return []
+    shares = {role: value * 100 // total for role, value in hours.items()}
+    remainder_first = sorted(hours, key=lambda role: hours[role] * 100 % total, reverse=True)
+    for role in remainder_first[: 100 - sum(shares.values())]:
+        shares[role] += 1
+    return [{"role": role, "allocation": share} for role, share in shares.items()]
+
+
+def weeks(count: int) -> str:
+    return f"{count} week" if count == 1 else f"{count} weeks"
+
+
 def build_dto(
     scope: dict,
     resource_plan: dict | None,
@@ -61,21 +109,7 @@ def build_dto(
     if sum(item["pct"] for item in payment["milestones"]) != 100:
         raise ProposalError("The payment percentages in the company profile must sum to 100")
 
-    allocation: dict[str, int] = {}
-    for item in plan.get("assignments", []):
-        if isinstance(item, dict):
-            role = ROLE_NAMES.get(item["role"], item["role"])
-            allocation[role] = max(allocation.get(role, 0), item["allocation_percent"])
-    start = timeline.get("start_date")
-    milestones = [
-        {
-            "activity": phase["name"],
-            "duration_weeks": phase["duration_weeks"],
-            "week": (date.fromisoformat(phase["start_date"]) - date.fromisoformat(start)).days // 7 + 1,
-        }
-        for phase in plan.get("phases", [])
-        if start
-    ]
+    start, end = timeline.get("start_date"), timeline.get("end_date")
     return {
         "project_name": project_name,
         "customer_name": customer_name,
@@ -93,9 +127,9 @@ def build_dto(
         "price": {"currency": pricing["currency"], "total_price": pricing["total_price"], "vat": "excluded"},
         "project_id": project_id or "P-1",
         "customer_obligations": profile["customer_obligations"],
-        "team": [{"role": role, "allocation": percent} for role, percent in allocation.items()],
-        "milestones": milestones,
-        "total_weeks": timeline.get("total_weeks"),
+        "team": team_shares(plan.get("assignments", [])),
+        "milestones": milestone_rows(plan.get("phases", []), start, end),
+        "total_weeks": week_of(end, start) if start and end else None,
         "payment_terms": payment,
         "vat_note": profile["vat_note"],
         "kickoff_duration": profile["kickoff_duration"],
@@ -120,7 +154,7 @@ def render(draft: dict, dto: dict) -> str:
     """
     company, price, payment = dto["company"], dto["price"], dto["payment_terms"]
     milestones = "\n".join(
-        f"| {row['activity']} | {row['duration_weeks']} week(s) | Week {row['week']} |" for row in dto["milestones"]
+        f"| {row['activity']} | {weeks(row['duration_weeks'])} | Week {row['week']} |" for row in dto["milestones"]
     ) or "| To be confirmed | | |"
     end_week = f"Week {dto['total_weeks']}" if dto["total_weeks"] else "To be confirmed"
     delivery = dto["timeline"]["end_date"] or "to be confirmed"
@@ -137,7 +171,7 @@ def render(draft: dict, dto: dict) -> str:
         f"## 4. Exclusions\n{bullets(dto['exclusions'])}",
         f"## 5. Assumptions\n{bullets(dto['assumptions'])}",
         f"## 6. Customer obligations\n{bullets(dto['customer_obligations'])}",
-        f"## 7. Team and resources\n| Role | Allocation |\n| --- | --- |\n{team_rows(dto['team'])}",
+        f"## 7. Team and resources\n| Role | Share of the work |\n| --- | --- |\n{team_rows(dto['team'])}",
         "## 8. Timeline and milestones\n| Activity | Estimated duration | Time from project start |\n"
         f"| --- | --- | --- |\n| Kickoff | {dto['kickoff_duration']} | Immediate |\n{milestones}\n"
         f"| Final delivery and post-support | {dto['postsupport_duration']} | {end_week} |\n\n"

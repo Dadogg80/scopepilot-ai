@@ -71,6 +71,6 @@ Exhibit 1 (Services, schedule, fee and payment), Exhibit 2 (Consultants), Standa
 {{payment_rows}}
 
 ## Exhibit 2: Consultants
-| Role | Allocation |
+| Role | Share of the work |
 | --- | --- |
 {{team_rows}}

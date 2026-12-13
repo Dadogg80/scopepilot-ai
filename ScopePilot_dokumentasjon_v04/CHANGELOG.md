@@ -169,6 +169,10 @@ Agreed with the owner and incorporated in `02`–`09`, the agent files and `mock
 
 - `transcribe.py` and `run_chain.py --audio` turn a recording into a structured transcript with speakers and timestamps that feeds Meeting Intelligence (ADR-073, proposed).
 
+## Proposal timeline and team fixes (13 December)
+
+- Timeline rows are computed from the phase dates, whole-project phases are not listed as milestones, and the team table shows each role's share of the work (sums to 100 %). The golden case starts on 2027-01-04 by default.
+
 ## Language and file names (12 December, owner's instruction)
 
 All documentation shall be in English. The whole V4 package has been translated, and `ENDRINGSLOGG-V4.md` has been renamed to `CHANGELOG.md`. The document files now have English names:

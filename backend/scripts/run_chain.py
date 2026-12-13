@@ -21,12 +21,14 @@ def main() -> int:
     parser.add_argument(
         "--start-date",
         type=date.fromisoformat,
-        help="project start for resource planning, YYYY-MM-DD (default: next Monday)",
+        help="project start for resource planning, YYYY-MM-DD (default: next Monday; 2027-01-04 for the golden case)",
     )
     parser.add_argument("--audio", type=Path, help="meeting recording to use instead of the golden case")
     parser.add_argument("--customer", help="customer name (required for a proposal from --audio)")
     parser.add_argument("--project", help="project name")
     arguments = parser.parse_args()
+    if not arguments.audio and not arguments.start_date:
+        arguments.start_date = date(2027, 1, 4)  # the golden case's fixed start
     customer = arguments.customer or ("" if arguments.audio else "Fjordvik Reiseservice")
     project = arguments.project or ("" if arguments.audio else "Customer portal")
 
