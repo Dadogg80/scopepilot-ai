@@ -1,0 +1,110 @@
+"use client";
+
+import Link from "next/link";
+import { useParams, useRouter } from "next/navigation";
+import { useEffect, useState } from "react";
+import { Kpi } from "@/components/charts";
+import { Pipeline } from "@/components/pipeline";
+import { stepResult } from "@/components/results";
+import { AGENTS, Steps } from "@/components/steps";
+import { Chip, ErrorNote } from "@/components/ui";
+import { api, type Run } from "@/lib/api";
+
+export default function RunDetail() {
+  const { id } = useParams<{ id: string }>();
+  const router = useRouter();
+  const [run, setRun] = useState<Run | null>(null);
+  const [now, setNow] = useState(() => Date.now());
+  const [error, setError] = useState("");
+
+  useEffect(() => {
+    let timer: ReturnType<typeof setTimeout>;
+    let stopped = false;
+    async function poll() {
+      try {
+        const next = await api<Run>(`/runs/${id}`);
+        if (stopped) return;
+        setRun(next);
+        setError("");
+        if (!["queued", "running"].includes(next.status)) return;
+      } catch (problem) {
+        if (stopped) return;
+        setError((problem as Error).message);
+      }
+      timer = setTimeout(poll, 2000);
+    }
+    poll();
+    return () => {
+      stopped = true;
+      clearTimeout(timer);
+    };
+  }, [id]);
+
+  const active = run ? ["queued", "running"].includes(run.status) : false;
+  useEffect(() => {
+    if (!active) return;
+    const tick = setInterval(() => setNow(Date.now()), 1000);
+    return () => clearInterval(tick);
+  }, [active]);
+
+  async function retry() {
+    try {
+      const { run_id } = await api<{ run_id: string }>(`/runs/${id}/retry`, { method: "POST" });
+      router.push(`/runs/${run_id}`);
+    } catch (problem) {
+      setError((problem as Error).message);
+    }
+  }
+
+  if (!run) return error ? <ErrorNote>{error}</ErrorNote> : <p role="status">Loading the run…</p>;
+
+  const done = AGENTS.filter(([name]) => run.steps.some((s) => s.name === name && s.status === "done")).length;
+  const times = run.steps.flatMap((s) => [s.started_at, s.ended_at]).filter(Boolean).map((t) => Date.parse(t as string));
+  const elapsed = times.length ? Math.round(((active ? now : Math.max(...times)) - Math.min(...times)) / 1000) : 0;
+  const status = run.approval_status ?? run.status;
+  const pricing = run.result?.financial?.pricing;
+  const totals = run.result?.estimation?.totals;
+  return (
+    <div className="max-w-5xl space-y-6">
+      <header className="hero space-y-5">
+        <div className="flex flex-wrap items-center gap-3">
+          <h1 className="!text-3xl">{run.customer_name || `Run ${id.slice(0, 8)}`}</h1>
+          <Chip status={status} />
+          <span className="ml-auto text-sm tabular-nums text-slate-200">{done} of 8 steps{elapsed > 0 && `, ${elapsed} s`}</span>
+        </div>
+        {run.project_name && <p className="text-slate-200">{run.project_name}</p>}
+        <div role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={8} aria-valuenow={done} className="h-1.5 overflow-hidden rounded-full bg-white/20">
+          <div className="h-full bg-glow transition-[width] duration-700 motion-reduce:transition-none" style={{ width: `${(done / 8) * 100}%` }} />
+        </div>
+        <Pipeline steps={run.steps} />
+      </header>
+
+      {pricing && (
+        <div className="grid gap-4 sm:grid-cols-3">
+          <Kpi label="Price excl. VAT" value={`${pricing.currency} ${Number(pricing.total_price).toLocaleString("en")}`} />
+          <Kpi label="Margin" value={`${pricing.margin_percent} %`} note="Internal" />
+          <Kpi label="Estimated hours" value={totals ? totals.new_build_hours + totals.reuse_hours : "–"} note={totals ? `${totals.reuse_hours} h reuse` : undefined} />
+        </div>
+      )}
+
+      {status === "awaiting_approval" && (
+        <div className="card flex flex-wrap items-center justify-between gap-3 !border-accent">
+          <div><h2>The proposal is ready for you</h2><p className="help">Nothing is final until you decide.</p></div>
+          <Link href={`/runs/${id}/review`} className="cta">Review &amp; approve</Link>
+        </div>
+      )}
+      {run.approval_status && status !== "awaiting_approval" && <Link href={`/runs/${id}/review`} className="cta">Open the proposal</Link>}
+
+      {error && <ErrorNote>{error}</ErrorNote>}
+      {(run.status === "failed" || run.status === "blocked") && (
+        <div className="space-y-2">
+          {run.error && <ErrorNote>{run.error}</ErrorNote>}
+          {run.result?.blocking_reasons?.map((reason) => <ErrorNote key={reason}>{reason}</ErrorNote>)}
+          <button onClick={retry}>Run again with the same input</button>
+        </div>
+      )}
+
+      <Steps steps={run.steps} now={now} detail={(name) => stepResult(name, run.result)} />
+    </div>
+  );
+}

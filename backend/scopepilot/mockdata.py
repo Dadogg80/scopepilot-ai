@@ -9,7 +9,7 @@ from pathlib import Path
 from .config import setting
 from .pricing import Component, CostModel
 
-MOCKDATA_DIR = Path(__file__).resolve().parents[2] / "ScopePilot_dokumentasjon_v04" / "mockdata"
+MOCKDATA_DIR = Path(__file__).resolve().parents[2] / "ScopePilot_documentation_v04" / "mockdata"
 
 
 def _load(name: str) -> dict:

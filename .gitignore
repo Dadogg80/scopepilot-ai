@@ -37,7 +37,7 @@ __pycache__/
 .pytest_cache/
 
 # Saved chain runs
-runs/
+/runs/
 
 # Confidential customer documents. Never commit these.
 /private/

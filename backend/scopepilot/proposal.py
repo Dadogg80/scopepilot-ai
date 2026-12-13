@@ -68,6 +68,26 @@ def milestone_rows(phases: list[dict], start: str | None, end: str | None) -> li
     return sorted(rows, key=lambda row: row["week"])
 
 
+def dated_phases(phases: list[dict], assignments: list) -> list[dict]:
+    """Set each phase's start and end from the assignments of its tasks."""
+    by_task: dict[str, list[dict]] = {}
+    for item in assignments:
+        if isinstance(item, dict):
+            by_task.setdefault(item.get("task_id"), []).append(item)
+    dated = []
+    for phase in phases:
+        items = [a for task in phase.get("task_ids", []) for a in by_task.get(task, [])]
+        if items:
+            phase = {**phase, "start_date": min(a["start_date"] for a in items), "end_date": max(a["end_date"] for a in items)}
+        dated.append(phase)
+    return dated
+
+
+def display_name(name: str) -> str:
+    """Capitalise a name typed in lower case. Anything else is kept as given."""
+    return " ".join(word[:1].upper() + word[1:] for word in name.split()) if name.islower() else name
+
+
 def team_shares(assignments: list) -> list[dict]:
     """Each role's share of the total work, in whole percent that sum to 100."""
     hours: dict[str, int] = {}
@@ -111,7 +131,7 @@ def build_dto(
 
     start, end = timeline.get("start_date"), timeline.get("end_date")
     return {
-        "project_name": project_name,
+        "project_name": display_name(project_name),
         "customer_name": customer_name,
         "date": today.isoformat(),
         "valid_until": (today + timedelta(days=profile["validity_days"])).isoformat(),
@@ -128,7 +148,7 @@ def build_dto(
         "project_id": project_id or "P-1",
         "customer_obligations": profile["customer_obligations"],
         "team": team_shares(plan.get("assignments", [])),
-        "milestones": milestone_rows(plan.get("phases", []), start, end),
+        "milestones": milestone_rows(dated_phases(plan.get("phases", []), plan.get("assignments", [])), start, end),
         "total_weeks": week_of(end, start) if start and end else None,
         "payment_terms": payment,
         "vat_note": profile["vat_note"],

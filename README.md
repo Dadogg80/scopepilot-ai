@@ -1,12 +1,12 @@
 # ScopePilot AI
 
-An MVP that runs locally. Plan: `ScopePilot_dokumentasjon_v04/docs/07-Development-Plan.md`.
+An MVP that runs locally. Plan: `ScopePilot_documentation_v04/docs/07-Development-Plan.md`.
 
 | Folder | Contents |
 | --- | --- |
 | `backend/` | Python: the calculator now, the agent chain and FastAPI later |
 | `frontend/` | Next.js (not set up yet) |
-| `ScopePilot_dokumentasjon_v04/` | Documentation and synthetic mock data (`mockdata/`) |
+| `ScopePilot_documentation_v04/` | Documentation and synthetic mock data (`mockdata/`) |
 | `archive/` | Older versions, not to be changed |
 
 ## Confidential documents

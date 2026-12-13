@@ -84,6 +84,7 @@ def _record_responses(current, responses: list) -> None:
     """Token use summed over every round of one agent call."""
     usage = [response.usage for response in responses if getattr(response, "usage", None)]
     if usage:
+        progress.usage(sum(item.input_tokens for item in usage), sum(item.output_tokens for item in usage))
         telemetry.record_usage(
             current, sum(item.input_tokens for item in usage), sum(item.output_tokens for item in usage)
         )

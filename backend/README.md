@@ -1,7 +1,7 @@
 # Backend
 
 - `scopepilot/pricing.py`: deterministic calculator (`docs/06`, chapters 11 and 12).
-- `scopepilot/mockdata.py`: reads mock data directly from `ScopePilot_dokumentasjon_v04/mockdata/`. The files are not copied.
+- `scopepilot/mockdata.py`: reads mock data directly from `ScopePilot_documentation_v04/mockdata/`. The files are not copied.
 - `scripts/smoke_test.py`: one test call to the model in Foundry.
 - `scripts/try_meeting_agent.py`: sends a fictional transcript to the Meeting Intelligence agent.
 - `scopepilot/agents/foundry_client.py`: `call_agent`, the shared way to call a Foundry agent.

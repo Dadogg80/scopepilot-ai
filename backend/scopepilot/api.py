@@ -58,9 +58,8 @@ def _load(run_id: str) -> dict:
 
 
 def _execute(state: dict, transcript: str, audio: Path | None, options: dict) -> None:
-    def follow(name: str, status: str) -> None:
-        steps = [s for s in state["steps"] if s["name"] != name]
-        state["steps"] = steps + [{"name": name, "status": status}]
+    def follow(record: dict) -> None:
+        state["steps"] = [s for s in state["steps"] if s["name"] != record["name"]] + [record]
         _save(state)
 
     state["status"] = "running"
@@ -70,6 +69,7 @@ def _execute(state: dict, transcript: str, audio: Path | None, options: dict) ->
             if audio:
                 with progress.step("transcription"):
                     transcript = as_text(transcribe(audio))
+                state["input"]["transcript"] = transcript  # so that a retry can reuse it
             customer, project = options["customer_name"], options["project_name"]
             result = run_chain(
                 transcript,
@@ -141,6 +141,17 @@ def start_run(
         with saved.open("wb") as target:
             shutil.copyfileobj(audio.file, target)
 
+    options = {
+        "market": market,
+        "start_date": start_date,
+        "customer_name": customer_name.strip(),
+        "project_name": project_name.strip(),
+    }
+    return _queue(background, transcript, saved, options)
+
+
+def _queue(background: BackgroundTasks, transcript: str, audio: Path | None, options: dict) -> dict:
+    start = options["start_date"]
     state = {
         "id": str(uuid4()),
         "status": "queued",
@@ -148,22 +159,60 @@ def start_run(
         "steps": [],
         "result": None,
         "error": None,
+        "input": {"transcript": transcript, **options, "start_date": start and start.isoformat()},
     }
     _save(state)
-    options = {
-        "market": market,
-        "start_date": start_date,
-        "customer_name": customer_name.strip(),
-        "project_name": project_name.strip(),
-    }
-    background.add_task(_execute, state, transcript, saved, options)
+    background.add_task(_execute, state, transcript, audio, options)
     return {"run_id": state["id"]}
+
+
+@app.post("/runs/{run_id}/retry", status_code=202)
+def retry(run_id: str, background: BackgroundTasks) -> dict:
+    """A new run with the same input. The old one is kept."""
+    state = _load(run_id)
+    given = dict(state.get("input") or {})
+    transcript = given.pop("transcript", "")
+    if state["status"] not in ("failed", "blocked") or not transcript:
+        raise HTTPException(409, "Only a failed or blocked run with a transcript can be retried")
+    given["start_date"] = given["start_date"] and date.fromisoformat(given["start_date"])
+    return _queue(background, transcript, None, given)
+
+
+@app.get("/runs")
+def list_runs() -> list[dict]:
+    """Newest first, with what a list needs."""
+    statuses = {r["id"]: r["status"] for r in approvals.list_requests(RUNS / "approvals")}
+    runs = []
+    for path in (RUNS / "api").glob("*.json"):
+        state = json.loads(path.read_text(encoding="utf-8"))
+        given = state.get("input") or {}
+        result = state.get("result") or {}
+        pricing = (result.get("financial") or {}).get("pricing") or {}
+        document = (result.get("proposal") or {}).get("dto") or {}
+        runs.append(
+            {
+                "id": state["id"],
+                "created_at": state["created_at"],
+                "status": statuses.get(state["id"], state["status"]),
+                "customer_name": given.get("customer_name") or document.get("customer_name", ""),
+                "project_name": given.get("project_name") or document.get("project_name", ""),
+                "total_price": pricing.get("total_price"),
+                "currency": pricing.get("currency"),
+                "margin_percent": pricing.get("margin_percent"),
+                "margin_status": pricing.get("status"),
+            }
+        )
+    return sorted(runs, key=lambda run: run["created_at"], reverse=True)
 
 
 @app.get("/runs/{run_id}")
 def get_run(run_id: str) -> dict:
     """The owner's view, including internal figures."""
     state = _load(run_id)
+    given = state.pop("input", None) or {}
+    document = ((state.get("result") or {}).get("proposal") or {}).get("dto") or {}
+    for key in ("customer_name", "project_name"):
+        state[key] = given.get(key) or document.get(key, "")
     try:
         state["approval_status"] = approvals.find_request(RUNS / "approvals", state["id"])["status"]
     except approvals.ApprovalError:
@@ -187,6 +236,22 @@ def get_proposal(run_id: str) -> dict:
         "required_acknowledgements": [item["code"] for item in request["required_acknowledgements"]],
         "document": document,
     }
+
+
+@app.post("/transcriptions")
+def create_transcription(audio: UploadFile = File(...)) -> dict:
+    """Audio to text, so that the owner can correct it before starting a run."""
+    folder = Path(tempfile.mkdtemp())
+    try:
+        saved = folder / f"audio{Path(audio.filename or '').suffix[:8]}"
+        with saved.open("wb") as target:
+            shutil.copyfileobj(audio.file, target)
+        transcript = transcribe(saved)
+    except Exception as error:
+        raise HTTPException(502, describe_error(error)) from None
+    finally:
+        shutil.rmtree(folder, ignore_errors=True)  # the recording is not kept
+    return {"transcript": as_text(transcript), "duration_ms": transcript["duration_ms"]}
 
 
 class Approval(BaseModel):

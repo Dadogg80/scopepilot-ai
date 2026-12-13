@@ -6,6 +6,7 @@ Project: {{project_name}} (ID {{project_id}}). Template version 1.0.
 
 ## Parties
 **Contractor:** {{company_name}}, reg. no. {{company_org_no}}, {{company_address}}
+
 **Customer:** {{customer_name}}, reg. no. {{customer_org_no}}, {{customer_address}}
 
 ## 1. Definitions

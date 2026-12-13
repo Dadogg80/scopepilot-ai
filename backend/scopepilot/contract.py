@@ -62,6 +62,7 @@ def create_contract(store: Path, id_prefix: str, customer_org_no: str = "", cust
         "team_rows": team_rows(dto["team"]),
     }
     template = (TEMPLATE_DIR / "contract-template.md").read_text(encoding="utf-8")
+    template = re.sub(r"<!--.*?-->\s*", "", template, flags=re.DOTALL)  # notes for maintainers only
     text = re.sub(r"\{\{(\w+)\}\}", lambda match: str(values[match[1]]), template)
     path = store / request["id"] / "contract-draft.md"
     path.write_text(text, encoding="utf-8")

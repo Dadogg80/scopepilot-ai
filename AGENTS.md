@@ -33,4 +33,4 @@ Stop immediately and tell the owner. Do not try to hide it with a new commit. Th
 
 - Do not send email, publish or make changes outside the repo without the owner's approval.
 - The repo is planned to be public (portfolio). Everything in it must be able to be public: only synthetic data, no secrets. Switch on GitHub secret scanning and push protection.
-- All documentation is written in English. The active version is in `ScopePilot_dokumentasjon_v04/`. Older versions are in `archive/` and shall not be changed.
+- All documentation is written in English. The active version is in `ScopePilot_documentation_v04/`. Older versions are in `archive/` and shall not be changed.

@@ -3,7 +3,7 @@ from datetime import date
 import pytest
 
 from scopepilot import orchestrator
-from scopepilot.proposal import AGENT_FIELDS, build_dto, check_draft, milestone_rows, team_shares, weeks
+from scopepilot.proposal import AGENT_FIELDS, build_dto, check_draft, dated_phases, display_name, milestone_rows, team_shares, weeks
 from scopepilot.pricing_tool import price_estimate
 
 from test_financial import GOLDEN
@@ -144,3 +144,23 @@ def test_timeline_rows_come_from_the_phase_dates():
 def test_team_shares_sum_to_100():
     shares = team_shares([{"role": role, "hours": 1} for role in ("mid", "tester", "pm")])
     assert sorted(row["allocation"] for row in shares) == [33, 33, 34]
+
+
+def test_phase_dates_follow_the_assignments_in_any_plan():
+    phases = [
+        {"name": "Reuse", "start_date": "2026-12-14", "end_date": "2026-12-14", "task_ids": ["T-1", "T-2"]},
+        {"name": "Build", "start_date": "2026-12-14", "end_date": "2026-12-18", "task_ids": ["T-3"]},
+    ]
+    work = [
+        {"task_id": "T-1", "start_date": "2026-12-14", "end_date": "2026-12-14"},
+        {"task_id": "T-2", "start_date": "2027-01-25", "end_date": "2027-01-25"},
+        {"task_id": "T-3", "start_date": "2027-01-25", "end_date": "2027-02-12"},
+    ]
+    rows = milestone_rows(dated_phases(phases, work), "2026-12-14", "2027-02-19")
+
+    assert [(r["activity"], r["week"], r["duration_weeks"]) for r in rows] == [("Reuse", 1, 7), ("Build", 7, 3)]
+
+
+def test_only_lowercase_names_are_capitalised():
+    assert display_name("medlems portal") == "Medlems Portal"
+    assert display_name("iOS app for ACME") == "iOS app for ACME"

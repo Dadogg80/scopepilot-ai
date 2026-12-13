@@ -1,0 +1,105 @@
+@import "tailwindcss";
+
+/* Design system. Roles: ink = text and primary action, accent = progress and
+   selection, ok / warn / bad = status only. See README "Design system". */
+@theme {
+  --color-ink: #121a33;
+  --color-navy: #10183a;
+  --color-surface: #ffffff;
+  --color-tint: #e6f6f2;
+  --color-glow: #5eead4;
+  --color-muted: #55617a;
+  --color-line: #dce2ea;
+  --color-paper: #eef1f5;
+  --color-accent: #0f766e;
+  --color-ok: #0f6b45;
+  --color-ok-bg: #e2f3ea;
+  --color-warn: #85520a;
+  --color-warn-bg: #fdf0d3;
+  --color-bad: #a81f2b;
+  --color-bad-bg: #fbe6e8;
+  --color-record: #b4232f;
+  --font-sans: "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
+  --font-doc: "Charter", "Iowan Old Style", Georgia, serif;
+}
+
+@layer base {
+  body { @apply text-[15px] leading-relaxed; }
+  h1 { @apply text-2xl font-semibold tracking-tight; }
+  h2 { @apply text-lg font-semibold; }
+  h3 { @apply font-semibold; }
+  input, textarea, select { @apply rounded-lg border border-line bg-surface px-3 py-2 text-ink; }
+  input[type="checkbox"] { @apply size-4 accent-accent; }
+  :focus-visible { @apply outline-2 outline-offset-2 outline-accent; }
+  button { @apply cursor-pointer rounded-md bg-navy px-4 py-2 font-medium text-white disabled:cursor-default disabled:opacity-40; }
+  summary { @apply cursor-pointer select-none; }
+}
+
+@layer components {
+  .help { @apply text-sm text-muted; }
+  .card { @apply rounded-2xl border border-line bg-surface p-5 shadow-[0_10px_30px_-18px_rgb(16_24_58/0.35)]; }
+  .panel { @apply rounded-2xl border border-line bg-surface p-5; }
+  .lift { @apply transition hover:-translate-y-0.5 hover:border-accent motion-reduce:transform-none motion-reduce:transition-none; }
+  .hero { @apply relative overflow-hidden rounded-3xl p-6 text-white sm:p-8;
+    background: radial-gradient(120% 140% at 100% 0%, #0f9d8a 0%, #1d3a7a 45%, #10183a 100%); }
+  .skeleton { @apply animate-pulse rounded-xl bg-line motion-reduce:animate-none; }
+  .data { @apply w-full border-collapse text-sm; }
+  .data th, .data td { @apply border-b border-line py-2 pr-3 text-left align-top; }
+  .data th { @apply font-medium text-muted; }
+  .cta { @apply inline-block rounded-md bg-accent px-4 py-2 font-medium text-white; }
+}
+
+button.secondary { @apply border border-line bg-surface text-ink; }
+button.approve { @apply w-full bg-accent py-3 text-base; }
+button.danger { @apply border border-bad bg-surface text-bad; }
+button.record { @apply bg-record; }
+button.tab { @apply border-2 border-line bg-surface px-4 py-3 text-left font-normal text-ink; }
+button.tab[aria-selected="true"] { @apply border-accent bg-tint; }
+
+/* A document on A4-like paper. The first paragraph is the letterhead. */
+.sheet { @apply mx-auto w-full max-w-[210mm] overflow-x-auto rounded-sm bg-white text-[#121a33] px-6 py-10 font-doc shadow-xl sm:px-14 sm:py-16; min-height: 297mm; }
+.sheet.compact { min-height: 0; }
+.document { @apply text-[15px] leading-7; }
+.document > p:first-child { @apply mb-8 border-b-4 border-ink pb-5 font-sans text-sm leading-6; }
+.document h1 { @apply mt-2 mb-4 text-2xl; }
+.document h2 { @apply mt-9 mb-3 border-b border-line pb-1 font-sans text-base font-semibold text-accent; }
+.document p, .document ul { @apply my-3; }
+.document ul { @apply list-disc pl-6; }
+.document table { @apply my-4 w-full border-collapse font-sans text-sm; }
+.document th { @apply border-b-2 border-ink px-2 py-1.5 text-left; }
+.document td { @apply border-b border-line px-2 py-1.5; }
+.document blockquote { @apply rounded bg-warn-bg px-3 py-1 font-sans text-warn; }
+
+/* Print or "save as PDF": the document alone. */
+@media print {
+  aside, .no-print, button, main h1, main h2.no-print { display: none !important; }
+  body { background: white; }
+  main { max-width: none; padding: 0; }
+  div { display: block; }
+  .sheet { box-shadow: none; max-width: none; min-height: 0; padding: 0; }
+  section > div:first-child { display: none; }
+}
+
+/* Dark mode: the same roles, other values. Documents stay paper white. */
+.dark {
+  color-scheme: dark;
+  --color-ink: #e8ecf8;
+  --color-muted: #9aa6c4;
+  --color-line: #2a3459;
+  --color-paper: #0b1026;
+  --color-surface: #141b3a;
+  --color-tint: #10303b;
+  --color-accent: #2dd4bf;
+  --color-ok: #6ee7b7;
+  --color-ok-bg: #0f3a2b;
+  --color-warn: #fcd34d;
+  --color-warn-bg: #3a2d0b;
+  --color-bad: #fda4af;
+  --color-bad-bg: #43121c;
+}
+.dark .cta, .dark button.approve { @apply text-[#062b27]; }
+.dark .sheet { --color-ink: #121a33; --color-muted: #55617a; --color-line: #dce2ea; --color-accent: #0f766e; }
+
+@keyframes flow { to { background-position: 200% 0; } }
+.flowing { background: linear-gradient(90deg, var(--color-line) 25%, var(--color-accent) 50%, var(--color-line) 75%); background-size: 200% 100%; animation: flow 1.2s linear infinite; }
+@media (prefers-reduced-motion: reduce) { .flowing { animation: none; } }

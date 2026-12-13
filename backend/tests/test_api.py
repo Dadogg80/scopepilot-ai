@@ -31,7 +31,10 @@ def test_a_run_goes_from_start_to_approval(client):
 
     state = client.get(f"/runs/{run_id}").json()
     assert (state["status"], state["approval_status"]) == ("awaiting_approval", "awaiting_approval")
-    assert state["steps"] == [{"name": "proposal-agent", "status": "done"}]
+    (step,) = state["steps"]
+    assert (step["name"], step["status"]) == ("proposal-agent", "done") and step["ended_at"] >= step["started_at"]
+    assert client.get("/runs").json()[0]["status"] == "awaiting_approval"
+    assert client.post(f"/runs/{run_id}/retry").status_code == 409
 
     proposal = client.get(f"/runs/{run_id}/proposal").json()
     assert proposal["document"] == "# Proposal\n" and "total_cost" not in str(proposal)
@@ -60,3 +63,18 @@ def test_a_failed_run_reports_a_safe_error(client, monkeypatch):
     state = client.get(f"/runs/{start(client).json()['run_id']}").json()
 
     assert state["status"] == "failed" and "secret" not in state["error"]
+    assert client.post(f"/runs/{state['id']}/retry").status_code == 202
+
+
+def test_audio_is_transcribed_and_not_kept(client, monkeypatch):
+    seen = {}
+
+    def fake(path):
+        seen["path"] = path
+        return {"duration_ms": 900, "segments": [{"speaker": "Speaker 1", "start_ms": 0, "text": "Hello"}]}
+
+    monkeypatch.setattr(api, "transcribe", fake)
+    reply = client.post("/transcriptions", files={"audio": ("meeting.wav", b"RIFF")})
+
+    assert reply.json() == {"transcript": "[00:00] Speaker 1: Hello", "duration_ms": 900}
+    assert not seen["path"].exists()

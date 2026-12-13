@@ -177,6 +177,27 @@ Agreed with the owner and incorporated in `02`–`09`, the agent files and `mock
 
 - A local API for runs, proposals, approval and contract drafts (ADR-074, proposed). No login; 127.0.0.1 only.
 
+## Frontend redesign (13 December)
+
+- One design system and app shell; a runs list as home; the run page as a timeline of the agents with timings, tokens and results; review as a document preview with a decision panel; retry. The API gained `GET /runs`, `POST /runs/{id}/retry` and per-step timings and tokens.
+- Proposal timeline rows now follow the assignments of each phase's tasks, and lower-case names are capitalised.
+
+## Contract page (13 December)
+
+- The contract has its own page: customer registration number and address, a confirmation, download, print to PDF and a way back to the dashboard. Maintainer comments are no longer shown in the draft.
+
+## Second design pass (13 December)
+
+- Dashboard with key figures, search, filters and run cards; live pipeline and charts on the run page; price split in review; dark mode; loading and empty states. `GET /runs` also returns the margin.
+
+## New run page (13 December)
+
+- Explains the flow; record, upload or paste; editable transcript before the run (`POST /transcriptions`).
+
+## Next.js frontend (13 December)
+
+- New run, run status, and proposal review with approval and contract draft (ADR-075, proposed).
+
 ## Language and file names (12 December, owner's instruction)
 
 All documentation shall be in English. The whole V4 package has been translated, and `ENDRINGSLOGG-V4.md` has been renamed to `CHANGELOG.md`. The document files now have English names:
@@ -194,4 +215,4 @@ All documentation shall be in English. The whole V4 package has been translated,
 | `10-Agent-Tools-og-API-Contracts.md` | `10-Agent-Tools-and-API-Contracts.md` |
 | `11-Security-og-GenAIOps.md` | `11-Security-and-GenAIOps.md` |
 
-Unchanged: `01-PRD.md`, the agent file names, the folder name `ScopePilot_dokumentasjon_v04/` (the backend reads `mockdata/` from this path) and the JSON keys and role values in `mockdata/`. The mock data text values (names of components, notes) have been translated. In `09` the two open points that had been resolved earlier (pricing and reuse policy, and the connection between Next.js and Python/Foundry) have been moved to a note instead of the open list. In `agents/Financial.md` the MVP status now describes the current pricing model.
+Unchanged: `01-PRD.md`, the agent file names, the folder name `ScopePilot_documentation_v04/` (the backend reads `mockdata/` from this path) and the JSON keys and role values in `mockdata/`. The mock data text values (names of components, notes) have been translated. In `09` the two open points that had been resolved earlier (pricing and reuse policy, and the connection between Next.js and Python/Foundry) have been moved to a note instead of the open list. In `agents/Financial.md` the MVP status now describes the current pricing model.

@@ -38,5 +38,6 @@ def test_the_contract_is_filled_from_the_approved_dto(tmp_path):
     approved = (tmp_path / "abc12345" / "approved.md").read_text()
     assert "Valid until: 2027-01-31" in approved and approvals.is_approval_valid(tmp_path, "abc")
     text = create_contract(tmp_path, "abc").read_text()
+    assert "<!--" not in text and "\n\n**Customer:**" in text
     assert "requires legal review" in text and "4048.50" in text and "{{" not in text
     assert not any(word in text.lower() for word in ("margin", "hourly", "2309.56"))
