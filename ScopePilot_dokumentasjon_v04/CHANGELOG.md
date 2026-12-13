@@ -165,6 +165,10 @@ Agreed with the owner and incorporated in `02`–`09`, the agent files and `mock
 - `approve.py contract ID` writes a contract draft from `templates/contract-template.md` for an approved proposal (ADR-072, proposed).
 - Appendix A (hours per task) is not rendered until the owner decides to show effort to customers.
 
+## Transcription (13 December)
+
+- `transcribe.py` and `run_chain.py --audio` turn a recording into a structured transcript with speakers and timestamps that feeds Meeting Intelligence (ADR-073, proposed).
+
 ## Language and file names (12 December, owner's instruction)
 
 All documentation shall be in English. The whole V4 package has been translated, and `ENDRINGSLOGG-V4.md` has been renamed to `CHANGELOG.md`. The document files now have English names:

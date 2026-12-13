@@ -17,6 +17,7 @@
 - `scopepilot/proposal.py`: builds the Public Proposal DTO from a whitelist, checks the draft for internal information and renders it with `mockdata/proposal-template.md`. The draft is never sent.
 - `scopepilot/approvals.py` and `scripts/approve.py`: the owner's approval. A draft waits in `runs/approvals/` until it is approved, rejected or sent back; decisions go to `audit.jsonl`.
 - `templates/` and `scopepilot/contract.py`: the proposal and contract templates. `approve.py contract ID` writes a contract draft for an approved proposal; no LLM, never sent.
+- `scopepilot/transcription.py` and `scripts/transcribe.py <audio>`: post-meeting transcription (Norwegian and English, speakers, timestamps). `run_chain.py --audio FILE --customer NAME --project NAME` runs the chain on a recording. Record only with consent.
 - `scripts/run_chain.py`: runs the chain on golden case 01 and saves the result in `runs/` (gitignored). `--start-date YYYY-MM-DD` sets the project start for resource planning (default: next Monday).
 - `tests/`: run with `.venv/bin/pytest` from the root folder. Tests that call the real agents are skipped; run them with `.venv/bin/pytest -m llm`.
 

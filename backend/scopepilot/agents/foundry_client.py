@@ -16,6 +16,7 @@ from .. import telemetry
 from ..config import setting
 from ..estimate_checks import EstimateError
 from ..proposal import ProposalError
+from ..transcription import TranscriptionError
 
 MAX_TOOL_ROUNDS = 5
 # The OpenAI defaults (10 minutes, two retries) let one hung call stall a run for half an hour.
@@ -95,7 +96,7 @@ def _record_responses(current, responses: list) -> None:
 
 def describe_error(error: Exception) -> str:
     """Error text that never contains the endpoint or a token."""
-    if isinstance(error, (AgentError, EstimateError, ProposalError)):
+    if isinstance(error, (AgentError, EstimateError, ProposalError, TranscriptionError)):
         return str(error)
     if isinstance(error, ClientAuthenticationError):
         return "Sign-in failed. Run 'az login' and try again."

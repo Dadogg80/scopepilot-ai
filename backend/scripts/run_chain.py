@@ -13,6 +13,7 @@ from scopepilot import mockdata  # noqa: E402
 from scopepilot import approvals, telemetry  # noqa: E402
 from scopepilot.agents.foundry_client import describe_error  # noqa: E402
 from scopepilot.orchestrator import run_chain  # noqa: E402
+from scopepilot.transcription import as_text, transcribe  # noqa: E402
 
 
 def main() -> int:
@@ -22,18 +23,22 @@ def main() -> int:
         type=date.fromisoformat,
         help="project start for resource planning, YYYY-MM-DD (default: next Monday)",
     )
+    parser.add_argument("--audio", type=Path, help="meeting recording to use instead of the golden case")
+    parser.add_argument("--customer", help="customer name (required for a proposal from --audio)")
+    parser.add_argument("--project", help="project name")
     arguments = parser.parse_args()
+    customer = arguments.customer or ("" if arguments.audio else "Fjordvik Reiseservice")
+    project = arguments.project or ("" if arguments.audio else "Customer portal")
 
     traced = telemetry.configure()
     try:
+        meeting = as_text(transcribe(arguments.audio)) if arguments.audio else mockdata.golden_transcript()
         result = run_chain(
-            mockdata.golden_transcript(),
+            meeting,
             start_date=arguments.start_date,
-            customer_name="Fjordvik Reiseservice",
-            project_name="Customer portal",
-            proposal_version=approvals.next_version(
-                ROOT / "runs" / "approvals", "Fjordvik Reiseservice", "Customer portal"
-            ),
+            customer_name=customer,
+            project_name=project,
+            proposal_version=approvals.next_version(ROOT / "runs" / "approvals", customer, project),
         )
     except Exception as error:
         print(describe_error(error))
