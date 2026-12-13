@@ -23,7 +23,9 @@
 - `tests/`: run with `.venv/bin/pytest` from the root folder. Tests that call the real agents are skipped; run them with `.venv/bin/pytest -m llm`.
 - `Dockerfile` (repository root): the image for Azure Container Apps (ADR-080). `RUNS_DIR` sets where runs, approvals and the audit log are stored (default `runs/`). In Azure it is `/app/runs` on an Azure Files share. Run one replica only: the files have no locking across replicas.
 - Secrets (the API key and the Application Insights connection string) are Container App secrets. They are never in the image or the repository. Swagger stays off when the API key is set (ADR-079).
-- `GET /health` returned HTTP 200 on the current Azure revision (13 December 2026).
+- `GET /health` returned HTTP 200 on the current Azure revision (`ca-scopepilot-api--task01b-files-check`, 13 December 2026).
 - A synthetic Meeting Intelligence call returned a structured response from the current Azure container using its configured managed identity.
+- A synthetic API run completed the eight agent steps and is awaiting human approval. Its proposal is readable through the API. No approval or contract was created.
+- The synthetic run JSON, approval request JSON and proposal draft retained identical SHA-256 checksums across a controlled same-image revision change on the Azure Files mount.
 
 A discount is taken only from the IP fee, and never so much that the reuse price drops below the floor price. A larger discount is rejected.

@@ -42,3 +42,5 @@ __pycache__/
 # Confidential customer documents. Never commit these.
 /private/
 customer-docs/
+.vercel
+.env*

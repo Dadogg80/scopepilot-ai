@@ -31,16 +31,14 @@ The MVP is for one user, runs locally and is not enterprise. PostgreSQL, Entra I
 
 ## Azure and Vercel status (13 December 2026)
 
-Verified: the backend revision in Azure Container Apps is healthy, `/health` returns HTTP 200, `runs/` is mounted on Azure Files, a synthetic WAV transcribes through the current API, and a synthetic Meeting Intelligence call returns a structured response through managed identity. The local frontend proxy reaches Azure (ADR-081, local only). Application Insights exporter configuration and force-flush succeed; ingestion remains unverified.
+Verified: the active backend revision is healthy, `/health` returns HTTP 200, `runs/` is mounted on Azure Files, and synthetic run/approval/proposal files survived a controlled same-image revision change with matching checksums. Speech and a synthetic Meeting Intelligence call work through the current API. The full chain reached `awaiting_approval`; no approval or contract was created. Vercel Production is READY, its exact origin is configured, and the protected production proxy successfully returned the specific synthetic run while rejecting a foreign Origin. Application Insights exporter configuration and force-flush succeed; ingestion remains unverified.
 
-Not done or not verified: the new image has not been pushed to Azure Container Registry; survival of data across a new revision; the Foundry workflow end to end (no approval granted, no contract generated); Application Insights ingestion; the Vercel production deployment (behind SSO, the updated proxy not deployed).
+Not done or not verified: the image built from commit `1056ecb` has not been pushed to Azure Container Registry or deployed to Container Apps; Application Insights ingestion.
 
 Remaining gates and acceptance criteria:
 
-1. Complete the ACR authentication confirmation, push the local image and create a new revision. Acceptance: the new revision is healthy, `/health` returns HTTP 200, and synthetic run, approval and document files created before the revision change remain present after it.
-2. Use a Vercel CLI version of at least 47.2.2, set the production frontend origin, and redeploy the frontend. Acceptance: a request from the production origin succeeds through the proxy, and a request from any other origin is refused.
-3. Run the Foundry workflow up to the approval gate with synthetic data. Create a contract only after explicit human approval. Acceptance: each Foundry call result is recorded in the run.
-4. Verify Application Insights ingestion. Acceptance: a traced run appears in the component.
+1. Complete ACR authentication through an approved path, push the source-matched image, and deploy it to Container Apps. Acceptance: the new revision is healthy, `/health` returns HTTP 200, and synthetic run/approval files remain present.
+2. Locate the configured Application Insights component/workspace within the authorized resource scope and verify that a synthetic trace was ingested.
 
 The milestone table above is unchanged; it does not track these Azure steps.
 

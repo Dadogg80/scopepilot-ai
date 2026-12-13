@@ -35,7 +35,7 @@ The API proxy (`app/api/[...path]/route.ts`) only serves requests from allowed o
 
 Each entry must be an exact origin: scheme, host and optional port, with no path, no trailing slash and no `*`. Only `https` is accepted, or `http` on localhost or 127.0.0.1. If the variable is set but empty or malformed, the proxy fails closed with HTTP 503. A request whose `Host` or `Origin` is not allowed gets HTTP 403. The proxy still requires the `x-scopepilot-client: web` header, and the API key is added only on the server.
 
-Status: this is implemented locally and not yet committed. It is not deployed to Vercel. The production origin must be set, and the frontend redeployed, before the proxy is used there. Vercel deployment protection (SSO) is an access guard, not application authentication. The app still has no login, so it must not be presented as a public service.
+Status: commit `1056ecb` and the Production environment setting are deployed READY. `SCOPEPILOT_FRONTEND_ORIGINS` is `https://scopepilot-ai-liart.vercel.app`. The active production proxy returned the synthetic run in `awaiting_approval`; a request with an unlisted Origin was rejected. Vercel deployment protection (SSO) is an access guard, not application authentication. The app still has no login, so it must not be presented as a public service.
 
 ## Design system
 

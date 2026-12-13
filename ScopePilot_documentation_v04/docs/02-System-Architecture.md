@@ -717,8 +717,8 @@ These extensions shall not be implemented in the MVP without an explicit scope c
 | Transcription service                              | Approved: Azure AI Speech |
 | Resend                                             | Approved |
 | Authentication provider                            | Deferred in the MVP (Entra ID when needed) |
-| Hosting and deployment                             | Backend in Azure Container Apps (ADR-080, live). Frontend on Vercel not yet updated (ADR-081) |
-| Exact-origin frontend proxy and Vercel access guard | Proposed. Local implementation, not deployed (ADR-081) |
+| Hosting and deployment                             | Backend in Azure Container Apps (ADR-080, live). Commit `1056ecb` is READY on Vercel; production redeployment `dpl_6ifKiVSVcVvrHZAATtkw4x4hbkuD` is READY (ADR-081) |
+| Exact-origin frontend proxy and Vercel access guard | Implemented and deployed; exact production origin configured and tested (ADR-081) |
 | Job queue and durable workflows                    | Deferred in the MVP (simple chain) |
 | Foundry SDK and model configuration                | Existing project, GPT-4.1 mini. One test call in step 0 |
 
@@ -745,7 +745,7 @@ The system architecture shall be considered sufficiently demonstrated for the MV
 
 **Hosting (ADR-080).** The API runs in Azure Container Apps from the `Dockerfile`. `runs/` is an Azure Files share mounted at `/app/runs` (`RUNS_DIR`). It runs as one replica at most. Secrets are Container App secrets, never in the image or the repository.
 
-**Verification status (13 December 2026).** The active revision is healthy and `/health` returns HTTP 200. The Files mount and `RUNS_DIR` are configured. A synthetic WAV transcribed through the current API returned HTTP 200 (Speech path), and a synthetic Meeting Intelligence call returned a structured object through the container's managed identity. The Application Insights exporter configured and flushed a synthetic span; ingestion was not independently queried. Not verified: that runs, approvals and documents survive a restart or a new revision (the image has not been replaced), the Foundry workflow end to end, and Application Insights ingestion.
+**Verification status (13 December 2026).** The active revision is healthy and `/health` returns HTTP 200. The Files mount and `RUNS_DIR` are configured. A controlled same-image revision change preserved the synthetic run, approval request and proposal draft with matching SHA-256 checksums. A synthetic WAV transcribed through the current API returned HTTP 200 (Speech path), and a synthetic Meeting Intelligence call returned a structured object through the container's managed identity. A complete synthetic workflow reached `awaiting_approval`, and its proposal view returned HTTP 200. The protected Vercel production proxy read this specific run; a foreign Origin was rejected. Application Insights exporter configuration and force-flush succeeded; ingestion was not independently queried.
 
 ## MVP frontend (13 December 2026)
 
@@ -753,4 +753,4 @@ The system architecture shall be considered sufficiently demonstrated for the MV
 
 The New run page has three steps (ADR-078): Prepare (customer, project, market, start date and the interview guide in English or Norwegian), Meeting (record with a consent box, upload or paste, with the guide beside it) and Check and start. Audio goes to `POST /transcriptions`, which returns text for the owner to correct before the run; the recording is not kept.
 
-**API proxy and origins (ADR-081).** The browser calls same-origin `/api` routes. The Next.js proxy adds the backend key on the server and forwards only requests from allowed origins: the local origins and the exact origins in the server-only `SCOPEPILOT_FRONTEND_ORIGINS`. Wildcards and malformed values are rejected (fail closed). The key is never sent to the browser. This is a local implementation that has not been deployed to Vercel. Vercel deployment protection (SSO) on the production URL is an access guard, not application authentication (ADR-074).
+**API proxy and origins (ADR-081).** The browser calls same-origin `/api` routes. The Next.js proxy adds the backend key on the server and forwards only requests from allowed origins: the local origins and the exact origins in the server-only `SCOPEPILOT_FRONTEND_ORIGINS`. Wildcards and malformed values are rejected (fail closed). The key is never sent to the browser. Commit `1056ecb` and redeployment `dpl_6ifKiVSVcVvrHZAATtkw4x4hbkuD` are READY in Vercel; the exact production origin is configured. A scoped production request reached the Azure API and an unlisted Origin was rejected. Vercel deployment protection (SSO) is an access guard, not application authentication (ADR-074).
