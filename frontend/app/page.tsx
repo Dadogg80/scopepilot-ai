@@ -2,13 +2,14 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { Bars, Kpi } from "@/components/charts";
+import { Kpi } from "@/components/charts";
 import { AttentionQueue, Funnel, MarginHealth } from "@/components/dashboard";
 import { Chip, ErrorNote } from "@/components/ui";
 import { api, type RunSummary } from "@/lib/api";
 import { amounts } from "@/lib/dashboard";
+import { money, shortDate } from "@/lib/format";
 
-const FILTERS = [["all", "All"], ["awaiting_approval", "Waiting"], ["approved", "Approved"], ["needs_revision", "Revision"], ["failed", "Failed"]] as const;
+const FILTERS = [["all", "All"], ["awaiting_approval", "Waiting"], ["approved", "Approved"], ["needs_revision", "Revision"], ["blocked", "Blocked"], ["failed", "Failed"]] as const;
 const average = (values: number[]) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0);
 
 export default function Dashboard() {
@@ -74,36 +75,38 @@ export default function Dashboard() {
       )}
 
       {!!all.length && (
-        <>
+        <section aria-labelledby="all-runs" className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
+            <h2 id="all-runs" className="mr-2">All runs <span className="help">({shown.length})</span></h2>
             <input type="search" aria-label="Search runs" placeholder="Search customer or project" value={query} onChange={(e) => setQuery(e.target.value)} className="mr-auto w-full max-w-xs" />
-            {FILTERS.map(([id, label]) => (
-              <button key={id} type="button" aria-pressed={filter === id} className={filter === id ? "" : "secondary"} onClick={() => setFilter(id)}>{label}</button>
-            ))}
+            <div role="group" aria-label="Filter by status" className="flex flex-wrap gap-2">
+              {FILTERS.map(([id, label]) => {
+                const count = id === "all" ? all.length : all.filter((r) => r.status === id).length;
+                if (id !== "all" && !count && filter !== id) return null;
+                return <button key={id} type="button" aria-pressed={filter === id} className={filter === id ? "" : "secondary"} onClick={() => setFilter(id)}>{label} <span className="tabular-nums opacity-70">{count}</span></button>;
+              })}
+            </div>
           </div>
           <ul className="grid gap-4 md:grid-cols-2">
-            {shown.map((run) => (
-              <li key={run.id}>
-                <Link href={`/runs/${run.id}`} className="card lift block">
-                  <span className="flex items-start justify-between gap-3"><strong className="text-lg">{run.customer_name || "Unnamed"}</strong><Chip status={run.status} /></span>
-                  <span className="help block">{run.project_name || run.id.slice(0, 8)}</span>
-                  <span className="mt-4 flex items-end justify-between gap-3">
-                    <span className="text-2xl font-semibold tabular-nums">{run.total_price ? `${run.currency} ${Number(run.total_price).toLocaleString("en")}` : "No price"}</span>
-                    {run.margin_status && <Chip status={run.margin_status} />}
-                  </span>
-                  <span className="help mt-2 block">{new Date(run.created_at).toLocaleString("en-GB", { dateStyle: "medium", timeStyle: "short" })}</span>
-                </Link>
-              </li>
-            ))}
+            {shown.map((run) => {
+              const stopped = run.status === "blocked" || run.status === "failed";
+              return (
+                <li key={run.id}>
+                  <Link href={`/runs/${run.id}`} className="card lift block">
+                    <span className="flex items-start justify-between gap-3"><strong className="text-lg">{run.customer_name || "Unnamed"}</strong><Chip status={run.status} /></span>
+                    <span className="help block">{run.project_name || run.id.slice(0, 8)}</span>
+                    <span className="mt-4 flex items-end justify-between gap-3">
+                      <span className={`text-2xl font-semibold tabular-nums ${stopped ? "text-muted" : ""}`}>{run.total_price ? money(run.total_price, run.currency) : "No price"}</span>
+                      {run.margin_status && !stopped && <Chip status={run.margin_status} />}
+                    </span>
+                    <span className="help mt-2 block">{shortDate(run.created_at)}{stopped ? " · Stopped before a proposal" : ""}</span>
+                  </Link>
+                </li>
+              );
+            })}
           </ul>
           {!shown.length && <p className="help">No runs match. Clear the search or choose another filter.</p>}
-          {all.some((r) => r.total_price) && (
-            <section className="card space-y-3">
-              <h2>Price per run</h2>
-              <Bars unit="EUR" rows={all.filter((r) => r.total_price).slice(0, 8).map((r) => ({ label: r.customer_name || r.id.slice(0, 8), value: Number(r.total_price) }))} />
-            </section>
-          )}
-        </>
+        </section>
       )}
     </div>
   );

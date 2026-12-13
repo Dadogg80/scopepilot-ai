@@ -18,6 +18,9 @@
   --color-warn-bg: #fdf0d3;
   --color-bad: #a81f2b;
   --color-bad-bg: #fbe6e8;
+  --color-ok-fill: #2f9e6e;
+  --color-warn-fill: #e9b949;
+  --color-bad-fill: #d9626d;
   --color-record: #b4232f;
   --font-sans: "Avenir Next", Avenir, "Segoe UI", system-ui, sans-serif;
   --font-doc: "Charter", "Iowan Old Style", Georgia, serif;

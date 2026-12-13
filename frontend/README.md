@@ -28,4 +28,4 @@ There is no login. Both servers listen on 127.0.0.1 only; do not host this befor
 
 ## Design system
 
-Defined in `app/globals.css`: ink for text and primary actions, accent (teal) for progress and selection, ok/warn/bad only for status; `.card`, `.data`, `Chip` and the A4-like `Document` as shared building blocks; a sidebar with recent runs as the app shell. Internal figures are always labelled and never part of the customer view.
+Defined in `app/globals.css`: ink for text and primary actions, accent (teal) for progress and selection, ok/warn/bad only for status; `.card`, `.data`, `Chip` and the A4-like `Document` as shared building blocks; a sidebar with recent runs as the app shell (a collapsible menu on small screens); `lib/format.ts` for amounts and dates; `*-fill` colours for bars and gauges. On the review page the internal figures come first, the customer view second, and a sticky decision panel only enables a button when its requirements (name, ticked warnings, comment) are met. Internal figures are always labelled and never part of the customer view.

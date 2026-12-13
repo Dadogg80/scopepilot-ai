@@ -11,6 +11,7 @@ import { stepResult } from "@/components/results";
 import { AGENTS, Steps } from "@/components/steps";
 import { Chip, ErrorNote } from "@/components/ui";
 import { api, json, type Run } from "@/lib/api";
+import { money } from "@/lib/format";
 
 export default function RunDetail() {
   const { id } = useParams<{ id: string }>();
@@ -83,7 +84,7 @@ export default function RunDetail() {
 
       {pricing && (
         <div className="grid gap-4 sm:grid-cols-3">
-          <Kpi label="Price excl. VAT" value={`${pricing.currency} ${Number(pricing.total_price).toLocaleString("en")}`} />
+          <Kpi label="Price excl. VAT" value={money(pricing.total_price, pricing.currency)} />
           <Kpi label="Margin" value={`${pricing.margin_percent} %`} note="Internal" />
           <Kpi label="Estimated hours" value={totals ? totals.new_build_hours + totals.reuse_hours : "–"} note={totals ? `${totals.reuse_hours} h reuse` : undefined} />
         </div>

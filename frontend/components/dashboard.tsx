@@ -15,7 +15,7 @@ export function AttentionQueue({ runs }: { runs: RunSummary[] }) {
           <li key={run.id}>
             <Link href={href} className="lift flex flex-wrap items-center gap-x-3 gap-y-1 rounded-xl border border-line px-4 py-3">
               <Chip status={run.status} />
-              <span className="min-w-0 flex-1">
+              <span className="min-w-0 flex-[1_1_10rem]">
                 <strong className="block truncate">{run.customer_name || "Unnamed"}</strong>
                 <span className="help block truncate">{[run.project_name, detail].filter(Boolean).join(" · ")}</span>
               </span>
@@ -51,7 +51,7 @@ export function Funnel({ runs }: { runs: RunSummary[] }) {
   );
 }
 
-const FILL = { green: "bg-ok", yellow: "bg-warn", red: "bg-bad" } as const;
+const FILL = { green: "bg-ok-fill", yellow: "bg-warn-fill", red: "bg-bad-fill" } as const;
 
 /** How many proposals sit in each margin band. Internal. */
 export function MarginHealth({ runs }: { runs: RunSummary[] }) {

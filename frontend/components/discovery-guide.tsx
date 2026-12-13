@@ -11,7 +11,8 @@ type Props = {
   onToggle: (id: string) => void;
   /** Keeps radio groups apart when the guide is on the page twice. */
   name: string;
-  open?: boolean;
+  /** true opens every theme, "first" only the first, false none. */
+  open?: boolean | "first";
 };
 
 /** The interview guide as a checklist. Ticks stay in the browser and are not sent to the agents. */
@@ -42,9 +43,12 @@ export function DiscoveryGuide({ lang, onLang, asked, onToggle, name, open = tru
         <span className="help tabular-nums">{asked.length} of {QUESTION_COUNT} asked</span>
       </div>
 
-      {DISCOVERY.map((theme) => (
-        <details key={theme.id} open={open} className="rounded-xl border border-line bg-surface px-4 py-3">
-          <summary className="font-semibold">{theme.title[lang]}</summary>
+      {DISCOVERY.map((theme, index) => (
+        <details key={theme.id} open={open === "first" ? index === 0 : open} className="rounded-xl border border-line bg-surface px-4 py-3">
+          <summary className="font-semibold">
+            {theme.title[lang]}
+            <span className="help ml-2 font-normal tabular-nums">{theme.questions.filter((q) => asked.includes(q.id)).length}/{theme.questions.length}</span>
+          </summary>
           <ul className="mt-3 space-y-2">
             {theme.questions.map((q) => (
               <li key={q.id}>

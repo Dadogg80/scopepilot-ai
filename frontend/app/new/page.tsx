@@ -130,10 +130,10 @@ export default function NewRun() {
               <h2 id="guide">Questions to ask the customer</h2>
               <p className="help">Choose the language, read through the questions and bring them to the meeting. They also appear beside the recording.</p>
             </div>
-            <DiscoveryGuide {...guide} name="prepare" />
+            <DiscoveryGuide {...guide} name="prepare" open="first" />
           </section>
 
-          <div className="flex flex-wrap items-center gap-3">
+          <div className="sticky bottom-0 -mx-4 flex flex-wrap items-center gap-3 border-t border-line bg-paper/95 px-4 py-3 backdrop-blur sm:-mx-6 sm:px-6 md:-mx-10 md:px-10">
             <button className="!px-6 !py-3 text-base">Start the meeting</button>
             <span className="help">You add the recording or transcript in the next step.</span>
           </div>
