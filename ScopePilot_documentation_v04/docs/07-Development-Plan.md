@@ -29,6 +29,21 @@ The MVP is for one user, runs locally and is not enterprise. PostgreSQL, Entra I
 
 **Later:** Setup, Team Management and Technical Knowledge as separate agents. Cost cap per run (tokens) and possible consolidation of agents. Local secret scanning (pre-commit, gitleaks).
 
+## Azure and Vercel status (13 December 2026)
+
+Verified: the backend revision in Azure Container Apps is healthy, `/health` returns HTTP 200, `runs/` is mounted on Azure Files, a synthetic WAV transcribes through the current API, and a synthetic Meeting Intelligence call returns a structured response through managed identity. The local frontend proxy reaches Azure (ADR-081, local only). Application Insights exporter configuration and force-flush succeed; ingestion remains unverified.
+
+Not done or not verified: the new image has not been pushed to Azure Container Registry; survival of data across a new revision; the Foundry workflow end to end (no approval granted, no contract generated); Application Insights ingestion; the Vercel production deployment (behind SSO, the updated proxy not deployed).
+
+Remaining gates and acceptance criteria:
+
+1. Complete the ACR authentication confirmation, push the local image and create a new revision. Acceptance: the new revision is healthy, `/health` returns HTTP 200, and synthetic run, approval and document files created before the revision change remain present after it.
+2. Use a Vercel CLI version of at least 47.2.2, set the production frontend origin, and redeploy the frontend. Acceptance: a request from the production origin succeeds through the proxy, and a request from any other origin is refused.
+3. Run the Foundry workflow up to the approval gate with synthetic data. Create a contract only after explicit human approval. Acceptance: each Foundry call result is recorded in the run.
+4. Verify Application Insights ingestion. Acceptance: a traced run appears in the component.
+
+The milestone table above is unchanged; it does not track these Azure steps.
+
 The milestones below are the target plan and remain valid as the order for extensions after the MVP.
 
 ## Milestone 0 – Technical foundation

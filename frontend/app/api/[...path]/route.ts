@@ -17,19 +17,56 @@ async function apiKey() {
 
 const readRoutes = /^\/runs(?:\/[\da-f-]{36}(?:\/proposal)?)?$/i;
 const writeRoutes = /^\/(?:transcriptions|runs(?:\/[\da-f-]{36}\/(?:retry|approval|contract))?)$/i;
+const localOrigins = ["http://localhost:3000", "http://127.0.0.1:3000"];
 
 function error(status: number, detail: string) {
   return Response.json({ detail }, { status, headers: { "Cache-Control": "no-store" } });
 }
 
+function frontendOrigins(): Set<string> | undefined {
+  const configured = process.env.SCOPEPILOT_FRONTEND_ORIGINS;
+  const origins = new Set(localOrigins);
+  if (configured === undefined) return origins;
+
+  const values = configured.split(",").map((value) => value.trim());
+  if (!values.length || values.some((value) => !value)) return;
+  for (const value of values) {
+    let parsed: URL;
+    try {
+      parsed = new URL(value);
+    } catch {
+      return;
+    }
+    const isLoopback = parsed.hostname === "localhost" || parsed.hostname === "127.0.0.1";
+    if (
+      parsed.origin !== value ||
+      value.includes("*") ||
+      (parsed.protocol !== "https:" && !(isLoopback && parsed.protocol === "http:"))
+    ) {
+      return;
+    }
+    origins.add(value);
+  }
+  return origins;
+}
+
 async function proxy(request: Request) {
-  // This single-user UI has no login. Reject foreign hosts and cross-origin submissions.
+  // Only configured frontend origins may use this key-injecting proxy.
   const host = request.headers.get("host");
   const origin = request.headers.get("origin");
-  if (!host || !/^(localhost|127\.0\.0\.1):3000$/.test(host) ||
-      (origin !== null && origin !== `http://${host}`) ||
+  const allowedOrigins = frontendOrigins();
+  if (!allowedOrigins) return error(503, "Configure exact origins in SCOPEPILOT_FRONTEND_ORIGINS.");
+  const normalizedHost = host?.toLowerCase();
+  const allowedHost = normalizedHost && [...allowedOrigins].some(
+    (value) => new URL(value).host.toLowerCase() === normalizedHost,
+  );
+  if (!allowedHost ||
+      (origin !== null && (
+        !allowedOrigins.has(origin) ||
+        new URL(origin).host.toLowerCase() !== normalizedHost
+      )) ||
       request.headers.get("x-scopepilot-client") !== "web") {
-    return error(403, "Use the local ScopePilot dashboard on port 3000.");
+    return error(403, "Use the configured ScopePilot dashboard origin.");
   }
 
   const path = new URL(request.url).pathname.slice("/api".length);

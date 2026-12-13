@@ -12,6 +12,7 @@ const upstream = vi.fn<typeof fetch>();
 beforeEach(() => {
   vi.stubEnv("SCOPEPILOT_API_KEY", "test-only");
   vi.stubEnv("SCOPEPILOT_API_URL", "http://127.0.0.1:8000");
+  vi.stubEnv("SCOPEPILOT_FRONTEND_ORIGINS", undefined);
   vi.stubGlobal("fetch", upstream);
   upstream.mockResolvedValue(Response.json({ ok: true }, { status: 202 }));
 });
@@ -63,6 +64,45 @@ test("foreign origins, hosts and unknown routes never reach FastAPI", async () =
     expect((await POST(new Request("http://localhost:3000/api/runs", { method: "POST", headers }))).status).toBe(403);
   }
   expect((await GET(new Request("http://localhost:3000/api/docs", { headers: browser }))).status).toBe(404);
+  expect(upstream).not.toHaveBeenCalled();
+});
+
+test("allows an explicitly configured Vercel origin without exposing the API key", async () => {
+  const origin = "https://scopepilot-ai-liart.vercel.app";
+  vi.stubEnv("SCOPEPILOT_FRONTEND_ORIGINS", origin);
+  const response = await POST(new Request(`${origin}/api/runs`, {
+    method: "POST",
+    headers: { host: "scopepilot-ai-liart.vercel.app", origin, "x-scopepilot-client": "web" },
+  }));
+  expect(response.status).toBe(202);
+  expect(new Headers(upstream.mock.calls[0][1]?.headers).get("x-api-key")).toBe("test-only");
+  expect(await response.text()).not.toContain("test-only");
+});
+
+test("rejects unlisted Vercel hosts, mismatched origins and wildcard configuration", async () => {
+  vi.stubEnv("SCOPEPILOT_FRONTEND_ORIGINS", "https://scopepilot-ai-liart.vercel.app");
+  const rejected = [
+    new Request("https://scopepilot-ai-liart.vercel.app/api/runs", {
+      headers: { host: "scopepilot-ai-liart.vercel.app", origin: "http://scopepilot-ai-liart.vercel.app", "x-scopepilot-client": "web" },
+    }),
+    new Request("https://scopepilot-ai-liart.vercel.app/api/runs", {
+      headers: { host: "scopepilot-ai-git-preview.vercel.app", "x-scopepilot-client": "web" },
+    }),
+  ];
+  for (const request of rejected) expect((await GET(request)).status).toBe(403);
+  expect(upstream).not.toHaveBeenCalled();
+
+  vi.stubEnv("SCOPEPILOT_FRONTEND_ORIGINS", "https://*.vercel.app");
+  expect((await GET(new Request("https://scopepilot-ai-liart.vercel.app/api/runs", {
+    headers: { host: "scopepilot-ai-liart.vercel.app", "x-scopepilot-client": "web" },
+  }))).status).toBe(503);
+  expect(upstream).not.toHaveBeenCalled();
+});
+
+test("keeps HTTPS mandatory for remote backends", async () => {
+  vi.stubEnv("SCOPEPILOT_API_URL", "http://api.example.com");
+  const response = await GET(new Request("http://localhost:3000/api/runs", { headers: browser }));
+  expect(response.status).toBe(503);
   expect(upstream).not.toHaveBeenCalled();
 });
 

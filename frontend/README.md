@@ -24,7 +24,18 @@ Open http://localhost:3000 or http://127.0.0.1:3000. The browser calls same-orig
 
 Run `npm run typecheck` and `npm test` to check the frontend.
 
-There is no login. Both servers listen on 127.0.0.1 only; do not host this before authentication exists (ADR-061, ADR-074).
+There is no application login. Locally, both servers listen on 127.0.0.1 only. If deployed, keep Vercel SSO protection enabled; it is an access guard, not application authentication (ADR-061, ADR-074).
+
+## Origins and hosting (ADR-081)
+
+The API proxy (`app/api/[...path]/route.ts`) only serves requests from allowed origins. The allowed origins are:
+
+- `http://localhost:3000` and `http://127.0.0.1:3000` (always allowed), plus
+- the exact origins in `SCOPEPILOT_FRONTEND_ORIGINS` (server-only, comma-separated, for example `https://<frontend-host>`).
+
+Each entry must be an exact origin: scheme, host and optional port, with no path, no trailing slash and no `*`. Only `https` is accepted, or `http` on localhost or 127.0.0.1. If the variable is set but empty or malformed, the proxy fails closed with HTTP 503. A request whose `Host` or `Origin` is not allowed gets HTTP 403. The proxy still requires the `x-scopepilot-client: web` header, and the API key is added only on the server.
+
+Status: this is implemented locally and not yet committed. It is not deployed to Vercel. The production origin must be set, and the frontend redeployed, before the proxy is used there. Vercel deployment protection (SSO) is an access guard, not application authentication. The app still has no login, so it must not be presented as a public service.
 
 ## Design system
 
