@@ -59,6 +59,7 @@ export type Run = {
 export type RunSummary = {
   id: string; created_at: string; status: string; customer_name: string; project_name: string;
   total_price: string | null; currency: string | null; margin_percent?: string | null; margin_status?: string | null;
+  open_questions?: number;
 };
 
 export type Proposal = {

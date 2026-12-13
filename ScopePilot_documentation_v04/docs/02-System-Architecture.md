@@ -744,6 +744,6 @@ The system architecture shall be considered sufficiently demonstrated for the MV
 
 ## MVP frontend (13 December 2026)
 
-`frontend/` (ADR-075) has three pages: new run, run status with summaries and a margin badge, and proposal review with approval and contract draft.
+`frontend/` (ADR-075) has three pages: new run, run status with summaries and a margin badge, and proposal review with approval and contract draft. The dashboard (home) shows what needs the owner (proposals to review and stopped runs), the pipeline from started runs to approved proposals, and margin health.
 
 The New run page has three steps (ADR-078): Prepare (customer, project, market, start date and the interview guide in English or Norwegian), Meeting (record with a consent box, upload or paste, with the guide beside it) and Check and start. Audio goes to `POST /transcriptions`, which returns text for the owner to correct before the run; the recording is not kept.

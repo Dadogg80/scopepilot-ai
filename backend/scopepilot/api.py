@@ -244,6 +244,7 @@ def list_runs() -> list[dict]:
                 "currency": pricing.get("currency"),
                 "margin_percent": pricing.get("margin_percent"),
                 "margin_status": pricing.get("status"),
+                "open_questions": len((result.get("scope_requirements") or {}).get("open_questions", [])),
             }
         )
     return sorted(runs, key=lambda run: run["created_at"], reverse=True)

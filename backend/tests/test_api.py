@@ -48,6 +48,7 @@ def test_a_run_goes_from_start_to_approval(client):
     (step,) = state["steps"]
     assert (step["name"], step["status"]) == ("proposal-agent", "done") and step["ended_at"] >= step["started_at"]
     assert client.get("/runs").json()[0]["status"] == "awaiting_approval"
+    assert client.get("/runs").json()[0]["open_questions"] == 0
     assert client.post(f"/runs/{run_id}/retry").status_code == 409
 
     proposal = client.get(f"/runs/{run_id}/proposal").json()

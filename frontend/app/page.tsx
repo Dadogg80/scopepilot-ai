@@ -3,11 +3,12 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Bars, Kpi } from "@/components/charts";
+import { AttentionQueue, Funnel, MarginHealth } from "@/components/dashboard";
 import { Chip, ErrorNote } from "@/components/ui";
 import { api, type RunSummary } from "@/lib/api";
+import { amounts } from "@/lib/dashboard";
 
 const FILTERS = [["all", "All"], ["awaiting_approval", "Waiting"], ["approved", "Approved"], ["needs_revision", "Revision"], ["failed", "Failed"]] as const;
-const money = (value: number) => `EUR ${Math.round(value).toLocaleString("en")}`;
 const average = (values: number[]) => (values.length ? values.reduce((a, b) => a + b, 0) / values.length : 0);
 
 export default function Dashboard() {
@@ -46,12 +47,21 @@ export default function Dashboard() {
       {error && <ErrorNote>{error}</ErrorNote>}
       {!runs && !error && <div role="status" aria-label="Loading runs" className="grid gap-4 sm:grid-cols-4">{[0, 1, 2, 3].map((i) => <div key={i} className="skeleton h-28" />)}</div>}
 
+      {runs && !!all.length && <AttentionQueue runs={all} />}
+
       {runs && (
         <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
           <Kpi label="Runs" value={all.length} note={`${approved.length} approved`} />
           <Kpi label="Waiting for you" value={waiting.length} />
-          <Kpi label="Pipeline value" value={money(open.reduce((sum, r) => sum + Number(r.total_price ?? 0), 0))} note="Waiting and approved, excl. VAT" />
+          <Kpi label="Pipeline value" value={amounts(open)} note="Waiting and approved, excl. VAT" />
           <Kpi label="Average margin" value={margins.length ? `${average(margins).toFixed(1)} %` : "–"} note="Internal" />
+        </div>
+      )}
+
+      {runs && !!all.length && (
+        <div className="grid gap-4 lg:grid-cols-2">
+          <Funnel runs={all} />
+          <MarginHealth runs={all} />
         </div>
       )}
 
