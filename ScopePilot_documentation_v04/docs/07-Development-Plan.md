@@ -72,8 +72,8 @@ Priority is a proposed ordering for owner review: P0 is a production-acceptance 
 | BL-15 | Task 05 | P1 | Pending | With owner authorization, synchronize approved Foundry agent instruction/schema changes and run synthetic evaluations; preserve runtime models and approval safeguards. |
 | BL-16 | Tasks 05/07 | P0 | In review | Complete owner-confirmed answers converge across repeated questions without losing history or provenance; partial answers and genuinely new material risks remain visible, and unaffected agent outputs are reused. The local Foundry instruction updates are not deployed. |
 | BL-17 | Task 06 | P0 | Pending | Complete integrated QA, security review and production acceptance; all release gates pass and the owner explicitly accepts outstanding limitations. |
-| BL-18 | Task 07 | P0 | In review | Proposal validation permits customer-facing financial functionality only when grounded in requirements while continuing to block confidential values and internal disclosures. |
-| BL-19 | Production QA | P1 | In review | PR #9 deployed; live replay confirmed repair sizing succeeded but scope coverage blocked Plan. Follow-up anchors recovery to approved scope, preserves non-overlapping valid work, and tests both Plan handoff and safe rejection. See the production QA register. |
+| BL-18 | Task 07 | P0 | In review | Production exposed false positives for grounded configuration and dashboard wording. Validate the bounded matcher against synthetic feature descriptions and confidential claims; then verify the deployed behavior without sending or approving any proposal. |
+| BL-19 | Production QA | P1 | Verified | PR #10 deployed; a production replay confirmed that repaired estimation reached Plan and all eight stages completed. Proposal validation remains a separate issue under BL-18. |
 | BL-20 | Production QA | P1 | Pending | Add durable result checkpoints and resume from the last validated step; verify proposal-only regeneration and unchanged approvals on synthetic data. |
 
 ## MVP plan (12 December 2026, takes precedence over the milestones)
