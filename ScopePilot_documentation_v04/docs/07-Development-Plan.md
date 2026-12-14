@@ -75,7 +75,7 @@ Priority is a proposed ordering for owner review: P0 is a production-acceptance 
 | BL-18 | Task 07 | P0 | In review | PR #11 cleared all five findings on a stored draft; a fresh app run exposed another dashboard phrase variant. Cover it with synthetic regression and add explicit saved-draft revalidation without calling agents or touching the original run. |
 | BL-19 | Production QA | P1 | Verified | PR #10 deployed; a production replay confirmed that repaired estimation reached Plan and all eight stages completed. Proposal validation remains a separate issue under BL-18. |
 | BL-20 | Production QA | P1 | Pending | Add durable result checkpoints and resume from the last validated step; verify proposal-only regeneration and unchanged approvals on synthetic data. |
-| BL-21 | Owner review | P1 | In review | See [proposal revision and implementation handoff](11-Proposal-Revision.md). Discuss impact, explicitly preview and save bounded editorial revisions, and use the approved proposal for a traceable implementation checklist. A confirmed material change-set workflow is the next slice. |
+| BL-21 | Owner review | P1 | In review | See [proposal revision and implementation handoff](11-Proposal-Revision.md). Discuss impact, explicitly preview and save bounded editorial revisions, and use the approved proposal for a traceable implementation checklist. A first, additive scope revision is in review: confirmed requirement, re-estimation and a separate draft. General changes and production acceptance remain open. |
 
 ## MVP plan (12 December 2026, takes precedence over the milestones)
 

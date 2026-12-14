@@ -9,15 +9,20 @@ const TERMS = [["Resent", "Resend"], ["Postgres SQL", "PostgreSQL"]] as const;
 type Term = (typeof TERMS)[number][0];
 type Message = { role: "user" | "assistant"; text: string };
 type Preview = { preview_id: string; changes: { location: string; before: string; after: string }[] };
+type ScopePreview = { preview_id: string; base_version: string; requirement: { id: string; text: string } };
 type Reply = { reply: string; impact: "wording" | "scope" | "discussion" };
 type Checklist = { proposal_version: string; tasks: { source: string; title: string; acceptance: string }[] };
 
-export function ProposalRevision({ id, approved, openRevision }: {
+export function ProposalRevision({ id, approved, openRevision, openScopeRun }: {
   id: string;
   approved: boolean;
   openRevision: (runId: string) => void;
+  openScopeRun?: (runId: string) => void;
 }) {
   const [messages, setMessages] = useState<Message[]>([]);
+  const [scopeOpen, setScopeOpen] = useState(false);
+  const [addition, setAddition] = useState("");
+  const [scopePreview, setScopePreview] = useState<ScopePreview | null>(null);
   const [input, setInput] = useState("");
   const [impact, setImpact] = useState<Reply["impact"] | null>(null);
   const [terms, setTerms] = useState<Term[]>([]);
@@ -97,7 +102,11 @@ export function ProposalRevision({ id, approved, openRevision }: {
           </form>
           {impact === "scope" && <div role="status" className="space-y-2">
             <p>This may change scope, price, dates, or terms. Review scope and estimates first. No revision was created.</p>
-            <a href={`/runs/${id}#clarification-overview`} className="underline">Open scope clarifications</a>
+            {approved && openScopeRun ? <button type="button" className="secondary" onClick={() => {
+              setAddition([...messages].reverse().find((message) => message.role === "user")?.text.slice(0, 1200) ?? "");
+              setScopePreview(null);
+              setScopeOpen(true);
+            }}>Prepare a scope addition</button> : <a href={`/runs/${id}#clarification-overview`} className="underline">Open scope clarifications</a>}
           </div>}
           {messages.length > 0 && <button type="button" className="secondary" disabled={busy}
             onClick={() => { setMessages([]); setImpact(null); setPreview(null); setError(""); }}>Start a fresh discussion</button>}
@@ -122,6 +131,28 @@ export function ProposalRevision({ id, approved, openRevision }: {
           </section>}
         </div>
       </details>
+      {approved && openScopeRun && <details className="card" open={scopeOpen} onToggle={(event) => setScopeOpen(event.currentTarget.open)}>
+        <summary className="cursor-pointer font-semibold">Add a requirement and re-estimate</summary>
+        <div className="mt-3 space-y-3">
+          <p className="help">Enter the requirement you agreed on. This first version adds one functional requirement; it does not replace or remove existing requirements. The approved proposal and contract stay unchanged.</p>
+          <label className="block">New functional requirement<textarea className="mt-1 w-full" value={addition}
+            rows={3} maxLength={1200} disabled={busy} onChange={(event) => { setAddition(event.target.value); setScopePreview(null); }} /></label>
+          <button type="button" disabled={busy || !addition.trim()} onClick={() => void action(async () => {
+            setScopePreview(await api<ScopePreview>(`/runs/${id}/scope-revision-preview`, json({ requirement: addition })));
+          })}>Preview scope change</button>
+          {scopePreview && <section aria-label="Scope change preview" className="space-y-2">
+            <p>Changes against approved proposal v{scopePreview.base_version}:</p>
+            <p><strong>{scopePreview.requirement.id}:</strong> {scopePreview.requirement.text}</p>
+            <p className="help">Confirming starts new estimation and may incur model usage. If the checks pass you get a separate, unapproved offer. Nothing is sent.</p>
+            <button type="button" disabled={busy} onClick={() => void action(async () => {
+              const result = await api<{ run_id: string }>(`/runs/${id}/scope-revision`, json({
+                requirement: scopePreview.requirement.text, preview_id: scopePreview.preview_id,
+              }));
+              openScopeRun(result.run_id);
+            })}>Confirm scope change and re-estimate</button>
+          </section>}
+        </div>
+      </details>}
       {approved && <div className="card space-y-3">
         <h2>Implementation checklist</h2>
         <p className="help">Start from this approved version. Each task points to its original scope item.</p>

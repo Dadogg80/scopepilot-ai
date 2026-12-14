@@ -43,6 +43,7 @@ def run_chain(
     revision_context: dict | None = None,
     previous_result: dict | None = None,
     previous_fingerprints: dict | None = None,
+    baseline_meeting: dict | None = None,
 ) -> dict:
     """Run the agents. A proposal is drafted only when both names are given."""
     run_id = run_id or str(uuid4())
@@ -57,6 +58,7 @@ def run_chain(
                     revision_context or {},
                     previous_result or {},
                     previous_fingerprints or {},
+                    baseline_meeting,
                 ),
             }
             if customer_name and project_name:
@@ -157,6 +159,7 @@ def _run_steps(
     revision_context: dict,
     previous_result: dict,
     previous_fingerprints: dict,
+    baseline_meeting: dict | None = None,
 ) -> dict:
     fingerprints: dict[str, str] = {}
     executed: list[str] = []
@@ -166,16 +169,30 @@ def _run_steps(
     meeting_input = (
         {"transcript": transcript, "revision_context": revision_context} if revision_context else transcript
     )
-    meeting = _cached_agent(
-        "meeting_intelligence",
-        meeting_agent,
-        meeting_input,
-        previous_result,
-        previous_fingerprints,
-        fingerprints,
-        executed,
-        reused,
-    )
+    if baseline_meeting is not None:
+        meeting = copy.deepcopy(baseline_meeting["output"])
+        fingerprints["meeting_intelligence"] = baseline_meeting["fingerprint"]
+        reused.append(meeting_agent)
+        revision_context = {
+            **revision_context,
+            "scope_revision_instruction": (
+                "The owner confirmed one new functional requirement after the meeting. "
+                "Include owner_confirmed_addition verbatim, with its assigned ID. "
+                "Preserve the confirmed requirement IDs and texts. Raise missing details as "
+                "questions rather than assuming them."
+            ),
+        }
+    else:
+        meeting = _cached_agent(
+            "meeting_intelligence",
+            meeting_agent,
+            meeting_input,
+            previous_result,
+            previous_fingerprints,
+            fingerprints,
+            executed,
+            reused,
+        )
     scope_input = {"meeting_intelligence": meeting, "revision_context": revision_context} if revision_context else meeting
     scope = _cached_agent(
         "scope_requirements",
@@ -194,6 +211,20 @@ def _run_steps(
     status = scope.get("status")
     if status not in ("ready", "blocked"):
         raise AgentError(f"The scope agent returned an unknown status: {status!r}")
+
+    if added := revision_context.get("owner_confirmed_addition"):
+        functional = scope.get("functional_requirements", [])
+        all_rows = functional + scope.get("non_functional_requirements", [])
+        pairs = [(row.get("id"), row.get("text")) for row in all_rows]
+        expected = {(row["id"], row["text"]) for row in revision_context["confirmed_requirements"]}
+        expected.add((added["id"], added["text"]))
+        if (set(pairs) != expected or len(pairs) != len({key for key, _ in pairs})
+                or not any(row.get("id") == added["id"] and row.get("text") == added["text"] for row in functional)):
+            status = "blocked"
+            scope["status"] = status
+            scope["blocking_reasons"] = [
+                "Scope did not preserve the approved requirements and the exact confirmed addition. No estimate or proposal was generated."
+            ]
 
     result = {
         "status": status,
@@ -304,6 +335,17 @@ def _run_steps(
     result["estimation_counts"] = counts
     result["estimation"] = estimate
 
+    if added:
+        covered = {ref for task in estimate["tasks"] for ref in task["requirement_ids"]}
+        if added["id"] not in covered:
+            result.update(status="blocked", blocking_reasons=[
+                "The estimate did not size the confirmed requirement. No proposal was generated."
+            ], execution_metrics={"executed": len(executed), "reused": len(reused)},
+                executed_agents=executed, reused_agents=reused)
+            result.pop("estimation")
+            return result
+        result["confirmed_scope_deliverable"] = added
+
     resource_plan = None
     if planner := setting("RESOURCE_PLANNING_AGENT_NAME", "resource-planning-agent"):
         planning_input = {
@@ -387,6 +429,10 @@ def _propose(result: dict, customer_name: str, project_name: str, version: str) 
         project_id=f"P-{result['run_id'][:8]}",
     )
     draft = call_agent(agent_name, {key: dto[key] for key in AGENT_FIELDS})
+    if added := result.get("confirmed_scope_deliverable"):
+        deliverables = draft.get("scope_deliverables")
+        if isinstance(deliverables, list) and added["text"] not in deliverables:
+            draft = {**draft, "scope_deliverables": [*deliverables, added["text"]]}
     with telemetry.span("proposal.check") as check:
         document, problems = check_draft(draft, dto, pricing)
         check.set_attribute("proposal.problems", len(problems))

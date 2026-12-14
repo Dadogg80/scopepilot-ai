@@ -1002,3 +1002,59 @@ def test_checklist_uses_only_currently_valid_approved_document(client, monkeypat
     source = api.RUNS / "approvals" / rid / "approved.md"
     source.write_text("tampered", encoding="utf-8")
     assert client.get(url).status_code == 409
+
+
+def test_confirmed_scope_addition_is_bound_to_the_approved_baseline_and_creates_one_draft(client, monkeypatch):
+    rid = _proposal_for_editorial_revision(client, monkeypatch)
+    source = api._load(rid)
+    source["result"].update(
+        meeting_intelligence={"requirements": []},
+        agent_input_fingerprints={"meeting_intelligence": "saved-meeting-fingerprint"},
+        estimation={"totals": {"new_build_hours": 40, "reuse_hours": 0}},
+    )
+    api._save(source)
+    approved = api.RUNS / "approvals" / rid / "approved.md"
+    before = approved.read_bytes()
+    original = api._state_file(rid).read_bytes()
+    change = {"requirement": "Export a monthly CSV for authorized accounting staff."}
+    url = f"/runs/{rid}/scope-revision"
+    preview = client.post(url + "-preview", json=change)
+    assert preview.status_code == 200, preview.text
+    assert len(list((api.RUNS / "api").glob("*.json"))) == 1
+    payload = {**change, "preview_id": preview.json()["preview_id"]}
+    assert client.post(url, json={**payload, "requirement": "Different new requirement"}).status_code == 409
+    calls = []
+
+    def revised(transcript, run_id, **options):
+        calls.append(run_id)
+        assert transcript == "Synthetic notes"
+        assert options["baseline_meeting"]["fingerprint"] == "saved-meeting-fingerprint"
+        assert options["revision_context"]["owner_confirmed_addition"] == preview.json()["requirement"]
+        result = approval_result(run_id=run_id)
+        result["estimation"] = {"totals": {"new_build_hours": 50, "reuse_hours": 2}}
+        return result
+
+    monkeypatch.setattr(api, "run_chain", revised)
+    response = client.post(url, json=payload)
+    assert response.status_code == 202, response.text
+    child = response.json()["run_id"]
+    assert client.post(url, json=payload).json()["run_id"] == child
+    another = {"requirement": "Support scheduled PDF export."}
+    token = client.post(url + "-preview", json=another).json()["preview_id"]
+    assert client.post(url, json={**another, "preview_id": token}).status_code == 409
+    assert calls == [child]
+    assert client.get(f"/runs/{child}/proposal").json()["status"] == "awaiting_approval"
+    assert client.get(f"/runs/{child}/implementation-checklist").status_code == 409
+    comparison = client.get(f"/runs/{child}").json()["result"]["scope_revision"]
+    assert comparison["before"]["hours"] == 40
+    assert comparison["after"]["hours"] == 52
+    assert approved.read_bytes() == before
+    assert api._state_file(rid).read_bytes() == original
+
+
+def test_scope_revision_refuses_to_run_without_saved_meeting(client, monkeypatch):
+    rid = _proposal_for_editorial_revision(client, monkeypatch)
+    result = client.post(f"/runs/{rid}/scope-revision-preview", json={"requirement": "Add CSV export"})
+    assert result.status_code == 409
+    assert "No agents were started" in result.json()["detail"]
+    assert len(list((api.RUNS / "api").glob("*.json"))) == 1

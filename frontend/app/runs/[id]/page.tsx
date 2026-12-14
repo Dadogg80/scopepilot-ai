@@ -77,6 +77,7 @@ export default function RunDetail() {
   const elapsed = times.length ? Math.round(((active ? now : Math.max(...times)) - Math.min(...times)) / 1000) : 0;
   const status = run.approval_status ?? run.status;
   const pricing = run.result?.financial?.pricing;
+  const revision = run.result?.scope_revision;
   const totals = run.result?.estimation?.totals;
   return (
     <div className="max-w-5xl space-y-6">
@@ -96,6 +97,22 @@ export default function RunDetail() {
         </div>
         <Pipeline steps={run.steps} /></>}
       </header>
+
+      {revision && <section className="card space-y-3" aria-label="Scope revision comparison">
+        <h2>Scope revision comparison</h2>
+        <p><strong>{revision.requirement.id}:</strong> {revision.requirement.text}</p>
+        <p><Link href={`/runs/${revision.base_run_id}/review`} className="underline">View approved baseline</Link></p>
+        <div className="grid gap-3 sm:grid-cols-2">
+          {([["Approved baseline", revision.before], ["Revised run", revision.after]] as const).map(([label, values]) => (
+            <div key={label}>
+              <h3>{label}</h3>
+              <p>Estimated effort: {values.hours === null ? "Not available" : `${values.hours} h`}</p>
+              <p>Price excl. VAT: {values.price && values.currency ? money(values.price, values.currency) : "Not available"}</p>
+              <p>Estimated delivery: {values.delivery ?? "Not available"}</p>
+            </div>
+          ))}
+        </div>
+      </section>}
 
       {pricing && (
         <div className="grid gap-4 sm:grid-cols-3">

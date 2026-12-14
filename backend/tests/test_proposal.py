@@ -236,3 +236,47 @@ def test_phase_dates_follow_the_assignments_in_any_plan():
 def test_only_lowercase_names_are_capitalised():
     assert display_name("medlems portal") == "Medlems Portal"
     assert display_name("iOS app for ACME") == "iOS app for ACME"
+
+
+def test_confirmed_csv_addition_is_sized_and_included_in_a_new_proposal(monkeypatch):
+    from copy import deepcopy
+    from scopepilot.proposal_revision import implementation_checklist
+
+    addition = {"id": "FR-2", "text": "Export a monthly CSV for authorized accounting staff."}
+    revised_scope = deepcopy(SCOPE)
+    revised_scope["functional_requirements"].append(addition)
+    counts = {"backend_core": {"entity_count": 2, "requirement_ids": ["FR-1", "FR-2"]}, "ui_view_groups": [], "reuse_items": []}
+    calls = []
+
+    def mock(name, payload, tools=None):
+        calls.append(name)
+        if name == "scope-requirements-agent":
+            assert payload["revision_context"]["owner_confirmed_addition"] == addition
+            return revised_scope
+        if name == "estimation-agent":
+            return counts
+        if name == "financial-agent":
+            tools["calculate_pricing"](market="ES-IT")
+            return {}
+        if name == "risk-quality-agent":
+            return PASS
+        if name == "proposal-agent":
+            assert addition["text"] in payload["requirements"]
+            price = payload["price"]["total_price"]
+            return draft(timeline="Preliminary; confirm dates before signing.",
+                         price=f"EUR {price}, excluding VAT.", price_total=price)
+        return {}
+
+    monkeypatch.setattr(orchestrator, "call_agent", mock)
+    monkeypatch.setattr(orchestrator, "setting", lambda key, default="": "" if key == "RESOURCE_PLANNING_AGENT_NAME" else default)
+    result = orchestrator.run_chain(
+        "Synthetic meeting notes", customer_name="Example buyer", project_name="Synthetic portal",
+        proposal_version="2", baseline_meeting={"output": {"requirements": []}, "fingerprint": "baseline"},
+        revision_context={"owner_confirmed_addition": addition, "confirmed_requirements": SCOPE["functional_requirements"]},
+    )
+    assert "meeting-intelligence-agent" not in calls
+    assert any("FR-2" in task["requirement_ids"] for task in result["estimation"]["tasks"])
+    assert result["status"] == "awaiting_approval", result.get("blocking_reasons")
+    assert addition["text"] in result["proposal"]["document"]
+    checklist = implementation_checklist({"version": "2", "deliverables": result["proposal"]["draft"]["scope_deliverables"]}, addition)
+    assert checklist["tasks"][-1]["source"] == "Approved proposal v2, Requirement FR-2"

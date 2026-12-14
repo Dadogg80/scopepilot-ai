@@ -33,12 +33,16 @@ def correction_preview(request: dict, selected_terms: list[str]) -> tuple[str, l
     return digest, changes, draft
 
 
-def implementation_checklist(request: dict) -> dict:
+def implementation_checklist(request: dict, confirmed_requirement: dict | None = None) -> dict:
     """Traceable starting points, not additional requirements or a deployment plan."""
     return {
         "proposal_version": request["version"],
         "tasks": [{
-            "source": f"Approved proposal v{request['version']}, Scope item {index}",
+            "source": (
+                f"Approved proposal v{request['version']}, Requirement {confirmed_requirement['id']}"
+                if confirmed_requirement and text == confirmed_requirement["text"]
+                else f"Approved proposal v{request['version']}, Scope item {index}"
+            ),
             "title": text,
             "acceptance": "Demonstrate this deliverable using a synthetic example and record the evidence.",
         } for index, text in enumerate(request["deliverables"], start=1)],

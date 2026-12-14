@@ -108,3 +108,30 @@ def test_weekends_are_moved_and_hours_recomputed():
     assert (plan["assignments"][0]["start_date"], plan["assignments"][0]["end_date"]) == ("2027-02-01", "2027-02-05")
     assert [(r["person_id"], r["hours"]) for r in plan["hours_per_person"]] == [("md-01", 16)]
     assert len(notes) == 3
+
+
+def test_scope_revision_reuses_the_meeting_and_blocks_unapplied_requirements(monkeypatch):
+    from scopepilot import orchestrator
+
+    calls = []
+    existing = {"id": "FR-1", "text": "List invoices"}
+    addition = {"id": "FR-2", "text": "Export a monthly CSV"}
+    meeting = {"requirements": [existing]}
+
+    def mock(agent, agent_input):
+        calls.append(agent)
+        assert agent_input["meeting_intelligence"] == meeting
+        assert agent_input["revision_context"]["owner_confirmed_addition"] == addition
+        return {"status": "ready", "functional_requirements": [existing]}
+
+    monkeypatch.setattr(orchestrator, "call_agent", mock)
+    run = orchestrator.run_chain(
+        "Synthetic unchanged transcript",
+        baseline_meeting={"output": meeting, "fingerprint": "saved"},
+        revision_context={"owner_confirmed_addition": addition, "confirmed_requirements": [existing]},
+    )
+    assert len(calls) == 1
+    assert run["status"] == "blocked"
+    assert "exact confirmed addition" in run["blocking_reasons"][0]
+    assert "estimation" not in run and "proposal" not in run
+    assert len(run["reused_agents"]) == 1
