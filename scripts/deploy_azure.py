@@ -87,7 +87,7 @@ def invariant(state):
     require(any(v["name"] == "runs" and v["type"] == "AzureFile" and v["storage"]
                 and "nobrl" in (v["options"] or "").split(",") for v in state["volumes"]),
             "Expected Azure Files runs volume with nobrl")
-    require(state["mode"] == "Multiple", "Expected existing multiple-revision mode")
+    require(state["mode"] == "Single", "Expected existing single-revision mode")
     require(state["fqdn"], "Expected an HTTPS ingress hostname")
     return {k: state[k] for k in ("id", "mode", "fqdn", "identity", "principal", "min", "max", "volumes")} | {
         "container": {k: containers[0][k] for k in ("name", "mounts", "runs")}
