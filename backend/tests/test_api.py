@@ -1058,3 +1058,66 @@ def test_scope_revision_refuses_to_run_without_saved_meeting(client, monkeypatch
     assert result.status_code == 409
     assert "No agents were started" in result.json()["detail"]
     assert len(list((api.RUNS / "api").glob("*.json"))) == 1
+
+
+def test_scope_recovery_rebuilds_only_the_proposal_and_keeps_the_old_approval(client, monkeypatch):
+    from datetime import datetime, timezone
+    from test_proposal import PRICING, SCOPE, build_dto, check_draft, draft
+
+    rid = _proposal_for_editorial_revision(client, monkeypatch)
+    source = api._load(rid)
+    source["result"].update(meeting_intelligence={"requirements": []},
+                            agent_input_fingerprints={"meeting_intelligence": "saved"})
+    api._save(source)
+    original = (api.RUNS / "approvals" / rid / "approved.md").read_bytes()
+    url = f"/runs/{rid}/scope-revision"
+    payload = {"requirement": "Export a monthly CSV."}
+    preview = client.post(url + "-preview", json=payload).json()
+    requirement = preview["requirement"]
+
+    def blocked(transcript, run_id, **options):
+        scope = {**SCOPE, "functional_requirements": [*SCOPE["functional_requirements"], requirement]}
+        dto = build_dto(scope, None, PRICING, project_name="Synthetic portal",
+                        customer_name="Example buyer", today=datetime.now(timezone.utc).date(),
+                        version=options["proposal_version"])
+        unsafe = draft(summary="Our internal costs are confidential.")
+        _, problems = check_draft(unsafe, dto, PRICING)
+        assert any(p.startswith("forbidden wording:") for p in problems)
+        return {
+            "run_id": run_id, "status": "blocked", "scope_requirements": scope,
+            "risk_quality": {"status": "pass", "findings": []}, "financial": {"pricing": PRICING, "assessment": {}},
+            "estimation": {"tasks": [{"requirement_ids": [requirement["id"]]}]},
+            "confirmed_scope_deliverable": requirement,
+            "proposal": {"status": "blocked", "problems": problems, "draft": unsafe},
+            "blocking_reasons": [f"Proposal: {problem}" for problem in problems],
+        }
+
+    monkeypatch.setattr(api, "run_chain", blocked)
+    child = client.post(url, json={**payload, "preview_id": preview["preview_id"]}).json()["run_id"]
+    blocked_path = api._state_file(child)
+    saved = blocked_path.read_bytes()
+    monkeypatch.setattr(api, "run_chain", lambda *a, **k: pytest.fail("Recovery must not call agents"))
+    assert client.get(f"/runs/{child}").json()["can_rebuild_scope_proposal"]
+    response = client.post(f"/runs/{child}/revalidate-proposal")
+    assert response.status_code == 200, response.text
+    new = response.json()["run_id"]
+    assert client.post(f"/runs/{child}/revalidate-proposal").json()["run_id"] == new
+    proposal = client.get(f"/runs/{new}/proposal").json()
+    assert proposal["status"] == "awaiting_approval" and proposal["version"] == "2"
+    assert "Export a monthly CSV." in proposal["document"] and "internal costs" not in proposal["document"]
+    assert "4048.50" in proposal["document"] and blocked_path.read_bytes() == saved
+    assert (api.RUNS / "approvals" / rid / "approved.md").read_bytes() == original
+    assert client.get(f"/runs/{rid}/proposal").json()["approved"]
+
+
+def test_scope_recovery_does_not_allow_amount_or_pricing_failures():
+    requirement = {"id": "FR-2", "text": "Add CSV export"}
+    result = {
+        "status": "blocked", "confirmed_scope_deliverable": requirement, "risk_quality": {},
+        "estimation": {"tasks": [{"requirement_ids": ["FR-2"]}]}, "financial": {"pricing": {}, "assessment": {}},
+        "proposal": {"status": "blocked", "draft": {}, "problems": ["internal amount (total_cost)"]},
+        "blocking_reasons": ["Proposal: internal amount (total_cost)"],
+    }
+    state = {"status": "blocked", "input": {"scope_change": {"base_run_id": "base", "requirement": requirement}},
+             "result": result}
+    assert not api._has_recheckable_proposal(state)

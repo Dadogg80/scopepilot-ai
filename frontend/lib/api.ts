@@ -110,6 +110,7 @@ export type ClarificationProgress = {
 export type Run = {
   has_contract_draft?: boolean;
   can_revalidate_proposal?: boolean;
+  can_rebuild_scope_proposal?: boolean;
   proposal_rechecked_from?: string;
   id: string;
   status: string;

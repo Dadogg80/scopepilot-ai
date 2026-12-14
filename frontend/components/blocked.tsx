@@ -203,14 +203,14 @@ export function BlockedPanel({ run, onRetry, onRevalidate }: {
           ))}
         </ul>
       )}
-      {sources.map((source) => <p key={source} className="help"><strong>{source}:</strong> {HINTS[source]}</p>)}
+      {sources.map((source) => <p key={source} className="help"><strong>{source}:</strong> {source === "Proposal" && run.can_rebuild_scope_proposal ? "The estimate is saved. The revised wording was blocked; rebuild the draft without changing the transcript or running the agents again." : HINTS[source]}</p>)}
       <div className="flex flex-wrap items-center gap-3">
         {run.can_revalidate_proposal && onRevalidate &&
-          <button disabled={busy} onClick={recheck}>Recheck saved proposal</button>}
+          <button disabled={busy} onClick={recheck}>{run.can_rebuild_scope_proposal ? "Rebuild draft from saved estimate" : "Recheck saved proposal"}</button>}
         <button disabled={busy} onClick={() => again()}>Run again with the same input</button>
       </div>
       {run.can_revalidate_proposal && onRevalidate &&
-        <p className="help">Rechecks only the saved draft. No agents run, and nothing is approved or sent.</p>}
+        <p className="help">{run.can_rebuild_scope_proposal ? "Uses the approved wording and confirmed addition with the saved estimate. No agents run, and nothing is approved or sent." : "Rechecks only the saved draft. No agents run, and nothing is approved or sent."}</p>}
 
       {original && (
         <section aria-labelledby="transcript-issues" className="space-y-3">

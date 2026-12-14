@@ -16,6 +16,10 @@ The run keeps the original transcript and approved document intact. It reuses th
 
 The run compares estimated effort, price and delivery with the approved baseline. Missing figures remain unavailable. The checked proposal includes the confirmed deliverable and requires a new approval. The checklist on that version traces the confirmed deliverable to its requirement ID. No automatic issue creation, deployment, contract signing, or email is performed.
 
+### Recover a draft blocked on wording
+
+If only the proposal wording failed, select **Rebuild draft from saved estimate**. It keeps the original approved prose for unchanged scope, adds the confirmed and sized requirement, uses the saved revised financial and timeline basis, and runs the same disclosure and document validation. It does not reuse any rejected prose, start agents, or bypass a budget/price or quality failure. The old approved offer remains unchanged; the rebuilt draft needs separate approval.
+
 ## Acceptance checks
 
 - Editorial example: correcting a service name does not alter the price, dates or scope; saving requires an explicit preview confirmation.

@@ -43,7 +43,7 @@ from .config import setting
 from .contract import contract_draft_path, create_contract, read_contract
 from .orchestrator import run_chain
 from .pricing_tool import MARKETS
-from .proposal import build_dto, check_draft
+from .proposal import build_dto, check_draft, render
 from .proposal_revision import correction_preview, implementation_checklist
 from .transcription import as_text, transcribe
 
@@ -1001,6 +1001,19 @@ def retry(
     )
 
 
+def _scope_recovery_candidate(state: dict) -> bool:
+    result = state.get("result") or {}
+    change = (state.get("input") or {}).get("scope_change") or {}
+    requirement = result.get("confirmed_scope_deliverable") or {}
+    return bool(
+        change.get("base_run_id") and requirement.get("id") and requirement == change.get("requirement")
+        and any(requirement["id"] in task.get("requirement_ids", [])
+                for task in (result.get("estimation") or {}).get("tasks", []))
+        and isinstance((result.get("financial") or {}).get("pricing"), dict)
+        and isinstance((result.get("financial") or {}).get("assessment"), dict)
+    )
+
+
 def _has_recheckable_proposal(state: dict) -> bool:
     result = state.get("result") or {}
     proposal = result.get("proposal") or {}
@@ -1013,7 +1026,10 @@ def _has_recheckable_proposal(state: dict) -> bool:
         and proposal.get("status") == "blocked"
         and isinstance(proposal.get("draft"), dict)
         and isinstance(problems, list) and bool(problems)
-        and all(isinstance(problem, str) and problem.startswith("unsupported functional wording: ") for problem in problems)
+        and all(isinstance(problem, str) and (
+            problem.startswith("unsupported functional wording: ")
+            or (_scope_recovery_candidate(state) and problem.startswith("forbidden wording: "))
+        ) for problem in problems)
         and result.get("blocking_reasons") == [f"Proposal: {problem}" for problem in problems]
     )
 
@@ -1053,11 +1069,19 @@ def revalidate_proposal(run_id: str) -> dict:
             return _submission_response(latest)
         if latest["id"] != source_id or not _has_recheckable_proposal(source):
             raise HTTPException(409, "Only the latest run blocked solely by proposal wording can be rechecked.")
-        if approvals.has_lineage_requests(store, lineage_id):
-            raise HTTPException(409, "This project already has an approval history. No prior proposal was changed.")
-
         result = source["result"]
         draft = dict(result["proposal"]["draft"])
+        baseline = None
+        if _scope_recovery_candidate(source):
+            base_id = source["input"]["scope_change"]["base_run_id"]
+            approved = _load(base_id)
+            if (approved.get("lineage_id") or approved["id"]) != lineage_id:
+                raise HTTPException(409, "The approved baseline no longer belongs to this project.")
+            if not approvals.is_approval_valid(store, base_id):
+                raise HTTPException(409, "The approved baseline could not be verified.")
+            baseline = _revision_request(base_id)
+        elif approvals.has_lineage_requests(store, lineage_id):
+            raise HTTPException(409, "This project already has an approval history. No prior proposal was changed.")
         try:
             today = datetime.now(timezone.utc).date()
             quote_date = date.fromisoformat(source["created_at"][:10])
@@ -1069,10 +1093,30 @@ def revalidate_proposal(run_id: str) -> dict:
             dto = build_dto(
                 result["scope_requirements"], plan, pricing,
                 customer_name=source["input"]["customer_name"], project_name=source["input"]["project_name"],
-                today=quote_date, version="1", project_id=f"P-{source_id[:8]}",
+                today=quote_date, version=approvals.next_version(store, lineage_id) if baseline else "1",
+                project_id=f"P-{source_id[:8]}",
             )
             if dto["valid_until"] != expires.isoformat():
                 raise HTTPException(409, "The validity settings changed. The stored offer was not changed.")
+            if baseline:
+                # Discard the blocked prose. Preserve the wording already approved for
+                # unchanged scope, add only the confirmed and sized requirement, and
+                # use the saved new estimate. The exact same disclosure gate still runs.
+                copy_source = {**baseline["draft"], "scope_deliverables": baseline["deliverables"]}
+                rendered_baseline = render(copy_source, baseline["dto"])
+                if hashlib.sha256(rendered_baseline.encode()).hexdigest() != baseline["decision"]["document_sha256"]:
+                    raise HTTPException(409, "The approved wording cannot be reconstructed exactly.")
+                new_requirement = result["confirmed_scope_deliverable"]["text"]
+                if new_requirement not in dto["requirements"]:
+                    raise HTTPException(409, "The confirmed requirement is absent from the saved scope.")
+                draft = {
+                    "status": "draft", "warnings": [],
+                    "summary": copy_source["summary"],
+                    "scope_deliverables": [*copy_source["scope_deliverables"], new_requirement],
+                    "price_total": dto["price"]["total_price"],
+                    "price": f"{dto['price']['currency']} {dto['price']['total_price']}, excluding VAT.",
+                    "timeline": "Preliminary, as stated in the proposal.",
+                }
             document, problems = check_draft(draft, dto, pricing)
         except (KeyError, TypeError, ValueError):
             raise HTTPException(409, "The saved proposal is incomplete. No proposal was created.") from None
@@ -1416,7 +1460,9 @@ def get_run(run_id: str) -> dict:
     state["lineage_id"] = state.get("lineage_id") or state["id"]
     state["parent_run_id"] = state.get("parent_run_id")
     state["lineage_history"] = _lineage_history(state["lineage_id"])
-    state["can_revalidate_proposal"] = _has_recheckable_proposal(state)
+    saved_basis = {**state, "input": given}
+    state["can_revalidate_proposal"] = _has_recheckable_proposal(saved_basis)
+    state["can_rebuild_scope_proposal"] = state["can_revalidate_proposal"] and _scope_recovery_candidate(saved_basis)
     return state
 
 
