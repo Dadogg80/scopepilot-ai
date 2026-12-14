@@ -81,6 +81,78 @@ def test_anything_else_is_blocked(changes):
     assert document is None and problems
 
 
+@pytest.mark.parametrize(
+    "requirement, summary, deliverable",
+    [
+        (
+            "The system shall include a Cost Management module.",
+            "A Cost Management module for customer-configured financial records.",
+            "The application includes a Cost Management module.",
+        ),
+        (
+            "The application supports configurable profit margin calculations.",
+            "The application supports configurable profit margin calculations.",
+            "Users can configure profit margin calculations.",
+        ),
+        (
+            "Risk management functionality shall be implemented.",
+            "Risk management functionality helps customers track their own risks.",
+            "The application provides risk management functionality.",
+        ),
+        (
+            "The system supports salary administration and financial reporting.",
+            "The system supports salary administration and financial reporting.",
+            "Users can administer salaries and generate financial reports.",
+        ),
+    ],
+)
+def test_customer_facing_financial_features_are_allowed_when_grounded(requirement, summary, deliverable):
+    basis = dto()
+    basis["requirements"] = [requirement]
+
+    document, problems = check_draft(
+        draft(summary=summary, scope_deliverables=[deliverable]),
+        basis,
+        PRICING,
+    )
+
+    assert problems == []
+    assert document is not None
+
+
+@pytest.mark.parametrize(
+    "disclosure",
+    [
+        "Our internal delivery cost is EUR 8,000.",
+        "Our actual profit margin is 38%.",
+        "The developer's internal hourly rate is EUR 45.",
+        "Confidential employee compensation and internal risk findings.",
+    ],
+)
+def test_confidential_disclosures_remain_blocked(disclosure):
+    document, problems = check_draft(draft(summary=disclosure), dto(), PRICING)
+
+    assert document is None
+    assert problems
+
+
+def test_a_grounded_feature_does_not_allow_a_confidential_value():
+    basis = dto()
+    basis["requirements"] = ["The system shall include a Cost Management module."]
+
+    document, problems = check_draft(
+        draft(
+            summary="The Cost Management module has an internal delivery cost of EUR 8,000.",
+            scope_deliverables=["The application includes a Cost Management module."],
+        ),
+        basis,
+        PRICING,
+    )
+
+    assert document is None
+    assert problems
+
+
 def run(monkeypatch, review, proposal):
     sent = {}
 
