@@ -18,7 +18,7 @@ SUFFIX = "git-abc123-1-1"
 class FakeAzure:
     def __init__(self, monkeypatch):
         self.state = dict(id="/synthetic/app", status="Running", provisioning="Succeeded",
-                          latest="old", mode="Multiple", fqdn="example.invalid", identity="SystemAssigned",
+                          latest="old", mode="Single", fqdn="example.invalid", identity="SystemAssigned",
                           principal="synthetic", min=0, max=1,
                           containers=[dict(name="api", image=OLD, runs=["/app/runs"],
                                            mounts=[dict(name="runs", path="/app/runs", subPath=None)])],
