@@ -25,12 +25,29 @@ export default function Dashboard() {
   const [folder, setFolder] = useState<RunVisibility>("active");
   const [saving, setSaving] = useState<string | null>(null);
 
+  useEffect(() => {
+    function selectFolderFromHash() {
+      const hash = window.location.hash;
+      if (hash === "#archive" || hash === "#trash") {
+        setFolder(hash === "#archive" ? "archived" : "trash");
+        setFilter("all");
+        setQuery("");
+      } else if (hash === "#all-runs" || !hash) {
+        setFolder("active");
+      }
+    }
+    selectFolderFromHash();
+    window.addEventListener("hashchange", selectFolderFromHash);
+    return () => window.removeEventListener("hashchange", selectFolderFromHash);
+  }, []);
+
   async function move(run: RunSummary, visibility: RunVisibility) {
     setSaving(run.id);
     setError("");
     try {
       await api(`/runs/${run.id}/visibility`, json({ visibility }));
       setRuns((previous) => previous?.map((item) => item.id === run.id ? { ...item, visibility } : item) ?? null);
+      window.dispatchEvent(new Event("scopepilot:run-visibility-changed"));
     } catch (problem) {
       setError(problem instanceof Error ? problem.message : "Could not move run.");
     } finally {
@@ -95,9 +112,16 @@ export default function Dashboard() {
 
       {!!runs?.length && (
         <section aria-labelledby="all-runs" className="space-y-4">
+          <span id="archive" aria-hidden="true" className="block scroll-mt-4" />
+          <span id="trash" aria-hidden="true" className="block scroll-mt-4" />
           <div className="flex flex-wrap items-center gap-2">
             <h2 id="all-runs" className="mr-2">Projects <span className="help">({shown.length})</span></h2>
-            <select aria-label="Run folder" value={folder} onChange={(event) => { setFolder(event.target.value as RunVisibility); setFilter("all"); }}>
+            <select aria-label="Run folder" value={folder} onChange={(event) => {
+              const next = event.target.value as RunVisibility;
+              setFolder(next); setFilter("all");
+              const hash = next === "archived" ? "#archive" : next === "trash" ? "#trash" : "#all-runs";
+              window.history.replaceState(window.history.state, "", hash);
+            }}>
               <option value="active">Active</option><option value="archived">Archive</option><option value="trash">Trash</option>
             </select>
             <input type="search" aria-label="Search runs" placeholder="Search customer or project" value={query} onChange={(e) => setQuery(e.target.value)} className="mr-auto w-full max-w-xs" />

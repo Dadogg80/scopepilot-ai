@@ -1,5 +1,10 @@
 # Changelog V3 → V4
 
+## Meeting readback and project navigation (14 December)
+
+- Compare run ID and complete transcript while allowing only equivalent newline encodings on readback. A failed readback still retains the local draft and audio. Retry confirmation only reads the existing run and does not start another execution.
+- Group active sidebar runs by customer and project using the same display-only grouping as the dashboard. Show the latest run and collapse earlier runs; keep history available and open it when an older run is selected. Archive and trash stay outside the active list and are accessible from the dashboard. No approval lineage or stored records are changed.
+
 ## Segmented meeting transcription (14 December)
 
 - Recordings and supported audio uploads are decoded in the browser and sent sequentially as independent WAV files of up to 90 seconds (about 2.88 MB each), below the hosted proxy's request limit. The local recording stays available for retry. A failed attempt does not append a partial transcript; retry restarts the recording. Segment timestamps are relative to the original recording; speaker labels are not matched across requests and must be reviewed. Explicitly silent segments are skipped. No backend or storage migration is required.

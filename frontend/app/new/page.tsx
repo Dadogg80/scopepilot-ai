@@ -10,6 +10,7 @@ import { api } from "@/lib/api";
 import type { Lang } from "@/lib/discovery";
 import type { Market } from "@/lib/settings";
 import { audioSegments, transcribeSegments } from "@/lib/wav";
+import { confirmsTranscript } from "@/lib/transcript-confirmation";
 import {
   appendRecordingChunk, createRecording, deleteDraft, listDrafts, listRecordings, loadRecording, saveDraft,
   type MeetingDraft, type MeetingRecording,
@@ -233,6 +234,27 @@ export default function NewRun() {
     }
   }
 
+  async function confirmAndOpen(runId: string, expectedTranscript: string, localDraftId: string) {
+    await queue.current.catch(() => {});
+    try {
+      const confirmed = await api<unknown>(`/runs/${encodeURIComponent(runId)}`);
+      if (!confirmsTranscript(confirmed, runId, expectedTranscript)) throw new Error("Run input not confirmed");
+    } catch {
+      setError("The run started, but its saved transcript could not be confirmed. The local draft and audio have been kept.");
+      setStarting(false);
+      return;
+    }
+    try {
+      await deleteDraft(localDraftId);
+    } catch {
+      setError("The run started, but the local draft could not be removed. Open the run, then discard the draft on this device.");
+      setStarting(false);
+      return;
+    }
+    allowNavigation.current = true;
+    router.push(`/runs/${runId}`);
+  }
+
   async function start() {
     if (starting || transcribing || savingAudio || recordingState !== "idle" || !storageAvailable || audioSaveFailed || unsavedAudio || submittedRun) return;
     if (!transcript.trim()) {
@@ -255,24 +277,7 @@ export default function NewRun() {
       });
       submitted.current = true;
       setSubmittedRun(run_id);
-      await queue.current.catch(() => {});
-      try {
-        const confirmed = await api<{ id: string; transcript: string }>(`/runs/${encodeURIComponent(run_id)}`);
-        if (confirmed.id !== run_id || confirmed.transcript !== transcript) throw new Error("Run input not confirmed");
-      } catch {
-        setError("The run started, but its saved transcript could not be confirmed. The local draft and audio have been kept.");
-        setStarting(false);
-        return;
-      }
-      try {
-        await deleteDraft(draftId);
-      } catch {
-        setError("The run started, but the local draft could not be removed. Open the run, then discard the draft on this device.");
-        setStarting(false);
-        return;
-      }
-      allowNavigation.current = true;
-      router.push(`/runs/${run_id}`);
+      await confirmAndOpen(run_id, transcript, draftId);
     } catch {
       setError("The run could not be confirmed or the meeting could not be saved. Your local draft is still here. Check All runs before changing the meeting and trying again.");
       setStarting(false);
@@ -573,7 +578,14 @@ export default function NewRun() {
           <div className="flex flex-wrap items-center gap-3">
             <button type="button" className="secondary" disabled={starting || !!submittedRun} onClick={() => setStep(1)}>Back</button>
             <button type="button" disabled={starting || transcribing || !storageAvailable || audioSaveFailed || !!unsavedAudio || !!submittedRun} onClick={start}>{starting ? "Starting…" : "Start the run"}</button>
-            {submittedRun && <a className="underline" href={`/runs/${submittedRun}`}>Open started run</a>}
+            {submittedRun && <>
+              <a className="underline" href={`/runs/${submittedRun}`}>Open started run</a>
+              <button type="button" className="secondary" disabled={starting} onClick={() => {
+                setStarting(true);
+                setError("");
+                void confirmAndOpen(submittedRun, transcript, draftId);
+              }}>Retry confirmation</button>
+            </>}
             <span className="help">A run takes about a minute. You can follow each step on the next page.</span>
           </div>
         </div>

@@ -8,6 +8,7 @@ import { ThemeToggle } from "@/components/theme";
 import { Chip } from "@/components/ui";
 import { api, type RunSummary } from "@/lib/api";
 import { shortDate } from "@/lib/format";
+import { currentProposals, projectDisplayKey, projectRuns, proposalStatus } from "@/lib/dashboard";
 import type { HealthTone } from "@/lib/health";
 
 const TONE: Record<HealthTone, string> = {
@@ -37,18 +38,73 @@ function HealthButton() {
   );
 }
 
+function isRunPath(path: string, id: string): boolean {
+  const href = `/runs/${id}`;
+  return path === href || path.startsWith(href + "/");
+}
+
+function ProjectGroup({ group, path }: { group: RunSummary[]; path: string }) {
+  const [latest, ...history] = group;
+  const current = isRunPath(path, latest.id);
+  const historicalCurrent = history.some((run) => isRunPath(path, run.id));
+  return (
+    <div className="rounded-lg border border-white/10">
+      <Link href={`/runs/${latest.id}`} aria-current={current ? "page" : undefined}
+        className={`block rounded-lg px-3 py-2 hover:bg-white/10 focus-visible:outline-glow ${current ? "bg-white/15" : ""}`}>
+        <span className="block truncate text-sm font-semibold">{latest.project_name || "Unnamed project"}</span>
+        <span className="block truncate text-xs text-slate-300">{latest.customer_name || latest.id.slice(0, 8)}</span>
+        <span className="mt-1 flex flex-wrap items-center gap-2"><Chip status={latest.status} /><span className="text-xs text-slate-300">{shortDate(latest.created_at)}</span></span>
+      </Link>
+      {!!history.length && (
+        <details open={historicalCurrent} className="border-t border-white/10 px-2 py-1.5">
+          <summary className="cursor-pointer rounded px-1 py-1 text-xs text-slate-200 focus-visible:outline-glow">Previous runs ({history.length})</summary>
+          <ul className="mt-1 space-y-1 border-l border-white/15 pl-2">
+            {history.map((run) => {
+              const selected = isRunPath(path, run.id);
+              return <li key={run.id}>
+                <Link href={`/runs/${run.id}`} aria-current={selected ? "page" : undefined}
+                  className={`block rounded p-1.5 text-xs hover:bg-white/10 focus-visible:outline-glow ${selected ? "bg-white/15" : ""}`}>
+                  <span className="flex flex-wrap items-center gap-1.5"><Chip status={run.status} /><span>{shortDate(run.created_at)}</span></span>
+                  {run.proposal_version && <span className="block text-slate-300">Version {run.proposal_version}</span>}
+                </Link>
+              </li>;
+            })}
+          </ul>
+        </details>
+      )}
+    </div>
+  );
+}
+
 export function Sidebar() {
   const path = usePathname();
   const [runs, setRuns] = useState<RunSummary[]>([]);
   const [open, setOpen] = useState(false);
 
-  // Reload on navigation, so a new run or decision shows up. The mobile menu closes too.
+  // Reload on navigation and when the dashboard moves a run between folders.
   useEffect(() => {
     setOpen(false);
-    api<RunSummary[]>("/runs").then((list) => setRuns(Array.isArray(list) ? list : []), () => setRuns([]));
+    let active = true;
+    let sequence = 0;
+    function reload() {
+      const request = ++sequence;
+      api<RunSummary[]>("/runs").then((list) => {
+        if (active && request === sequence) setRuns(Array.isArray(list) ? list : []);
+      }, () => {});
+    }
+    reload();
+    window.addEventListener("scopepilot:run-visibility-changed", reload);
+    window.addEventListener("focus", reload);
+    return () => {
+      active = false;
+      window.removeEventListener("scopepilot:run-visibility-changed", reload);
+      window.removeEventListener("focus", reload);
+    };
   }, [path]);
 
-  const waiting = runs.filter((run) => run.status === "awaiting_approval").length;
+  const activeRuns = runs.filter((run) => (run.visibility ?? "active") === "active");
+  const groups = projectRuns(activeRuns);
+  const waiting = currentProposals(activeRuns).filter((run) => proposalStatus(run) === "awaiting_approval").length;
 
   return (
     <aside className="bg-gradient-to-b from-[#10183a] via-[#14224d] to-[#0b3d45] p-4 text-white md:sticky md:top-0 md:flex md:h-screen md:flex-col md:gap-5 md:overflow-y-auto">
@@ -67,17 +123,15 @@ export function Sidebar() {
         <Link href="/new" className="rounded-lg bg-white px-3 py-2 text-center font-semibold text-navy">Prepare meeting</Link>
         <nav aria-label="Runs" className="space-y-1">
           <Link href="/" className={`flex items-center justify-between rounded px-2 py-1.5 hover:bg-white/10 ${path === "/" ? "bg-white/15" : ""}`} aria-current={path === "/" ? "page" : undefined}>
-            All runs{waiting > 0 && <span className="rounded-full bg-glow px-2 text-xs font-bold text-navy" title="Waiting for your decision"><span className="sr-only">Waiting for you: </span>{waiting}</span>}
+            Dashboard{waiting > 0 && <span className="rounded-full bg-glow px-2 text-xs font-bold text-navy" title="Waiting for your decision"><span className="sr-only">Waiting for you: </span>{waiting}</span>}
           </Link>
-          {runs.slice(0, 12).map((run) => {
-            const current = path.startsWith(`/runs/${run.id}`);
-            return (
-              <Link key={run.id} href={`/runs/${run.id}`} aria-current={current ? "page" : undefined} className={`block rounded px-2 py-1.5 hover:bg-white/10 ${current ? "bg-white/15" : ""}`}>
-                <span className="block truncate text-sm">{run.customer_name || run.id.slice(0, 8)}</span>
-                <span className="flex items-center gap-2"><Chip status={run.status} /><span className="text-xs text-slate-300">{shortDate(run.created_at)}</span></span>
-              </Link>
-            );
-          })}
+          <p className="px-2 pt-3 text-xs font-semibold uppercase tracking-wide text-slate-300">Projects</p>
+          {groups.map((group) => <ProjectGroup key={projectDisplayKey(group[0])} group={group} path={path} />)}
+          {!groups.length && <p className="px-2 text-xs text-slate-300">No active projects.</p>}
+          <div className="space-y-1 border-t border-white/10 pt-3">
+            <a href="/#archive" className="block rounded px-2 py-1.5 text-sm hover:bg-white/10 focus-visible:outline-glow">Archived runs</a>
+            <a href="/#trash" className="block rounded px-2 py-1.5 text-sm hover:bg-white/10 focus-visible:outline-glow">Trash</a>
+          </div>
         </nav>
         <div className="mt-auto grid gap-3">
           <Link href="/settings" aria-current={path.startsWith("/settings") ? "page" : undefined} className={`flex min-h-11 items-center gap-2 rounded px-3 text-sm hover:bg-white/10 focus-visible:outline-glow ${path.startsWith("/settings") ? "bg-white/15" : ""}`}>
