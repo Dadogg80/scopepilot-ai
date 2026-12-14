@@ -2,8 +2,9 @@
 
 The caller supplies an aware timestamp and persists the returned snapshots. No
 question disappears merely because an agent omits it in a later revision.
-Only explicit resolution changes it to resolved. Reopening requires a reason;
-resolved issues additionally require new evidence or a changed assessment.
+Only explicit resolution or a complete owner-confirmed answer changes it to
+resolved. Reopening requires a reason; resolved issues additionally require
+new evidence or a changed assessment.
 Fuzzy matching uses identical subjects or narrowly defined checklist phrases.
 Similarity suggestions never suppress a question. IDs use the first wording,
 so snapshots (including aliases) must be carried forward between revisions.
@@ -311,8 +312,9 @@ def reconcile(
 
     ``resolutions`` maps IDs to explicit reasons. Decisions contain IDs and
     matching method only, never question/answer/quote content. A repeated
-    resolved question reopens only for new quoted evidence or a changed scope
-    blocking assessment. Run context is optional only for standalone callers.
+    answered or resolved question reopens only for new quoted evidence or a
+    changed scope blocking assessment. Run context is optional only for
+    standalone callers.
     """
     lineage_id = _text(lineage_id, "lineage_id")
     timestamp = _timestamp(at)
@@ -372,15 +374,15 @@ def reconcile(
                                     and question["blocking"] != (
                                         previous_scope["blocking"] if previous_scope else record["blocking"]))
                 new_evidence = _new_evidence(record, quote)
-                if record["status"] == "answered":
-                    reason = f"Question re-emitted by {agent} (source question {source_entry['agent_id']})."
-                    _reopen(record, reason, timestamp, agent=agent, run_id=run_id, revision=revision)
-                elif record["status"] == "deferred":
+                if record["status"] == "deferred":
                     reason = f"Deferred question re-emitted by {agent} (source question {source_entry['agent_id']})."
                     _reopen(record, reason, timestamp, agent=agent, run_id=run_id, revision=revision)
-                elif record["status"] == "resolved" and (new_evidence or changed_blocking):
+                elif record["status"] in {"answered", "resolved"} and (new_evidence or changed_blocking):
                     basis = "new source evidence" if new_evidence else "a changed blocking assessment"
-                    reason = f"Re-emitted by {agent} with {basis} (source question {source_entry['agent_id']})."
+                    reason = (
+                        f"Re-emitted by {agent} with {basis}; owner review is required "
+                        f"(source question {source_entry['agent_id']})."
+                    )
                     _reopen(record, reason, timestamp, agent=agent, run_id=run_id, revision=revision)
                 _event(record, timestamp, "repeated", agent=agent, run_id=run_id, revision=revision, match=method)
             _classify(record, question["blocking"])
@@ -544,9 +546,12 @@ def reconcile_revision(
     fields. Missing categories are inferred conservatively from wording.
     Answers have ``clarification_id``, ``answer``, and optional boolean
     ``complete`` (defaults to False: completeness must not be invented).
-    Resolution IDs map to explicit reasons. An answered question re-emitted
-    by an agent reopens; a resolved question only reopens with new quoted
-    evidence, a changed scope blocking assessment, or a new customer answer.
+    Resolution IDs map to explicit reasons. An answered or resolved question
+    re-emitted with the same evidence retains its lifecycle status and is
+    recorded as a repeat; new quoted evidence or a changed scope blocking
+    assessment reopens it with an explicit reason.
+    Partial answers remain unresolved, and changed customer answers reopen
+    for review.
 
     Records contain stable ``id``, ``lineage_id``, original ``question``,
     ``category``, normalized ``aliases``, ``blocking`` (bool or None),
