@@ -160,14 +160,16 @@ export function BlockedPanel({ run, onRetry }: { run: Run; onRetry: (transcript?
 
   const hasLocatedIssues = occurrences.length > 0;
   const hasInternalError = Boolean(run.error);
+  const hasCatalogError = run.error === "Estimation referenced a component outside the approved catalog.";
 
   return (
     <section aria-labelledby="stopped" className="card space-y-4 !border-bad">
       <h2 id="stopped">{hasInternalError ? "An internal error stopped this run" : run.status === "failed" ? "This run failed" : "This run was stopped before a proposal"}</h2>
       {hasInternalError && (
         <ErrorNote>
-          An internal processing error prevented this run from completing. The original transcript has not been changed.
-          Try again, and contact support if the problem continues.
+          {hasCatalogError
+            ? "Estimation could not match a reusable component to the approved catalog. No plan or price was produced. Your transcript is unchanged. Retry, or ask the project owner to review the component catalog if it happens again."
+            : "An internal processing error prevented this run from completing. The original transcript has not been changed. Try again, and contact support if the problem continues."}
         </ErrorNote>
       )}
       {!!groups.length && (
