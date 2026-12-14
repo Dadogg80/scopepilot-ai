@@ -192,3 +192,13 @@ test("shows safe catalog recovery advice without changing the transcript", () =>
   expect(screen.getByText(/No plan or price was produced/)).toBeTruthy();
   expect(screen.getByRole("textbox", { name: "Transcript" })).toHaveProperty("value", transcript);
 });
+
+test("explains incomplete estimates without revealing internal requirement identifiers", () => {
+  render(<BlockedPanel run={makeRun({
+    status: "failed",
+    error: "Estimation repair left in-scope requirements without a work item.",
+    result: null,
+  })} onRetry={vi.fn(async () => {})} />);
+  expect(screen.getByText(/corrected estimate still does not cover all required work/)).toBeTruthy();
+  expect(screen.getByRole("textbox", { name: "Transcript" })).toHaveProperty("value", transcript);
+});
