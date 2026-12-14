@@ -648,6 +648,25 @@ def test_blocking_issue_locations_require_exact_transcript_match_and_use_utf16_o
     ]
 
 
+def test_blocking_issue_locations_respect_word_boundaries(client, monkeypatch):
+    def blocked(transcript, run_id, **kwargs):
+        return {
+            "run_id": run_id,
+            "status": "blocked",
+            "blocking_reasons": ["Proposal: forbidden wording: 'risk'"],
+            "proposal": {
+                "status": "blocked",
+                "problems": ["forbidden wording: 'risk'"],
+            },
+        }
+
+    monkeypatch.setattr(api, "run_chain", blocked)
+    run_id = start(client, transcript="historiske risk management").json()["run_id"]
+    issues = client.get(f"/runs/{run_id}").json()["result"]["blocking_issues"]
+
+    assert issues[0]["occurrences"] == [{"start_utf16": 11, "end_utf16": 15, "text": "risk"}]
+
+
 def test_blocking_issues_omit_nonmatching_or_nonwording_findings(client, monkeypatch):
     def blocked(transcript, run_id, **kwargs):
         return {

@@ -28,13 +28,88 @@ ROLE_NAMES = {
     "designer": "Designer", "tester": "Tester", "pm": "Project manager",
 }
 
-# Words that have no place in a customer proposal. A false hit blocks the draft,
-# which is the safe direction: the owner sees why.
+# Actual disclosure language remains forbidden. Product terminology is checked
+# separately against the customer-facing requirements in the DTO.
 FORBIDDEN = re.compile(
-    r"\b(costs?|margins?|buffers?|contingency|discounts?|hourly|rates?|salar(y|ies)|ip fee|"
-    r"risks?|findings?|man[- ]?hours?|\d+(\.\d+)?\s*(h|hours?))\b|\binternal (note|plan|effort|review)",
+    r"\b(?:our\s+|the\s+)?(?:internal|actual|current|confidential)\s+"
+    r"(?:(?:delivery|employee)\s+)?costs?\b|"
+    r"\b(?:our\s+|the\s+)?(?:internal|actual|current|confidential)\s+"
+    r"(?:(?:profit|gross)\s+)?margins?\b|"
+    r"\b(?:(?:[a-z][\w-]*['’]s)\s+)?(?:our\s+)?"
+    r"(?:internal|actual|confidential)\s+(?:hourly\s+)?rates?\b|"
+    r"\b(?:confidential|private|internal)\s+(?:employee\s+)?"
+    r"(?:compensation|salar(?:y|ies)|pay)\b|"
+    r"\b(?:internal|confidential)\s+(?:risk\s+)?(?:findings?|assessments?)\b|"
+    r"\b(?:private|internal)\s+(?:effort|man[- ]?hour)\s+estimates?\b|"
+    r"\binternal\s+(?:note|plan|effort|review)\b|"
+    r"\b(?:buffers?|contingency|discounts?|ip fee|man[- ]?hours?)\b|"
+    r"\b\d+(?:\.\d+)?\s*(?:h|hours?)\b",
     re.IGNORECASE,
 )
+_CUSTOMER_FEATURE_TERMS = re.compile(
+    r"\b(costs?|margins?|risks?|salar(?:y|ies)|financial report(?:ing|s)?|hourly|rates?|findings?)\b",
+    re.IGNORECASE,
+)
+# A requirement authorizes terminology in a local description of product
+# functionality, not every occurrence of a financial word in the offer.
+_FEATURE_PHRASES = {
+    "cost": r"\bcost (?:management|tracking|calculations?|allocation|reporting|data|records?)\b|"
+            r"\b(?:manage|track|calculate|allocate|record|configure|register|monitor|view) (?:monthly |employee |project |their own )?costs?\b|"
+            r"\bmonthly (?:employee )?cost (?:configuration|management|allocation)\b",
+    "margin": r"\b(?:profit |target |gross )?margin (?:calculations?|configuration|management|tracking|settings)\b|"
+              r"\b(?:calculate|configure|manage|set|track) (?:profit |target |gross )?margins?\b|"
+              r"\bconfigurable (?:profit |target |gross )?margins?\b",
+    "risk": r"\brisk (?:management|tracking|assessment)\b|\b(?:track|manage|assess|monitor) (?:their own )?risks?\b",
+    "salary": r"\bsalary (?:administration|management|calculations?|configuration)\b|"
+              r"\b(?:administer|manage|calculate|configure|record) salar(?:y|ies)\b",
+    "financial_reporting": r"\bfinancial report(?:ing|s)?\b",
+    "rate": r"\b(?:configurable|role[- ]based|customer[- ]configured) (?:hourly )?(?:billing |sales )?rates?\b|"
+            r"\b(?:configure|define|set|manage|assign) (?:role[- ]based )?(?:hourly )?(?:billing |sales )?rates?\b",
+}
+_FEATURE_PATTERNS = {key: re.compile(pattern, re.IGNORECASE) for key, pattern in _FEATURE_PHRASES.items()}
+# Keep unapproved numbers and seller-owned claims outside the functional
+# exception. Ambiguous financial text is deliberately blocked for owner review.
+_FEATURE_CLAIM = re.compile(
+    r"\d|\b(?:our|vendor['’]s|supplier['’]s)\s+(?:\w+\s+){0,3}"
+    r"(?:costs?|margins?|risks?|salar(?:y|ies)|rates?|findings?)\b",
+    re.IGNORECASE,
+)
+
+
+def _feature_concept(term: str) -> str:
+    term = term.casefold()
+    if term.startswith("cost"):
+        return "cost"
+    if term.startswith("margin"):
+        return "margin"
+    if term.startswith("risk"):
+        return "risk"
+    if term.startswith("salar"):
+        return "salary"
+    if term.startswith("financial report"):
+        return "financial_reporting"
+    if term in {"hourly", "rate", "rates"}:
+        return "rate"
+    return "finding"
+
+
+def _functional_wording_problems(document: str, requirements: list[str]) -> list[str]:
+    grounded = {
+        concept for concept, pattern in _FEATURE_PATTERNS.items()
+        if any(isinstance(requirement, str) and pattern.search(requirement) for requirement in requirements)
+    }
+    problems = []
+    for line in document.splitlines():
+        for match in _CUSTOMER_FEATURE_TERMS.finditer(line):
+            concept = _feature_concept(match[0])
+            pattern = _FEATURE_PATTERNS.get(concept)
+            local = pattern and any(
+                phrase.start() <= match.start() and phrase.end() >= match.end()
+                for phrase in pattern.finditer(line)
+            )
+            if concept not in grounded or not local or _FEATURE_CLAIM.search(line):
+                problems.append(f"unsupported functional wording: {match[0]!r}")
+    return problems
 
 
 class ProposalError(ValueError):
@@ -213,6 +288,8 @@ def render(draft: dict, dto: dict) -> str:
 def disclosure_problems(document: str, dto: dict, pricing: dict) -> list[str]:
     """Internal information or unapproved figures in the rendered text."""
     problems = [f"forbidden wording: {match[0]!r}" for match in FORBIDDEN.finditer(document)]
+    problems.extend(_functional_wording_problems(document, dto.get("requirements", [])))
+
     plain = re.sub(r"(?<=\d)[, ](?=\d{3}\b)", "", document)
     total = dto["price"]["total_price"]
 
@@ -220,8 +297,17 @@ def disclosure_problems(document: str, dto: dict, pricing: dict) -> list[str]:
         if name != "total_price" and re.fullmatch(r"\d+\.\d\d", str(value)) and float(value):
             if value != total and re.search(rf"(?<![\d.]){re.escape(value)}(?!\d)", plain):
                 problems.append(f"internal amount ({name})")
-    amounts = re.findall(r"(?:EUR|€)\s?(\d+(?:\.\d+)?)|(?<![\d.-])(\d+\.\d\d)(?![\d.])", plain)
-    problems += [f"amount other than the price: {a or b}" for a, b in amounts if (a or b) != total]
+    amounts = re.findall(
+        r"(?:EUR|€)\s*(\d+(?:\.\d+)?)|"
+        r"(?<![\d.-])(\d+\.\d\d)(?![\d.])|"
+        r"(?<![\d.,])(\d[\d,.]*)(?:\s*(?:EUR|€))(?!\w)",
+        plain,
+        re.IGNORECASE,
+    )
+    for values in amounts:
+        amount = next(value for value in values if value)
+        if amount != total:
+            problems.append(f"amount other than the price: {amount}")
 
     dates = {dto["date"], dto["valid_until"], dto["timeline"]["start_date"], dto["timeline"]["end_date"]}
     problems += [f"date not in the basis: {d}" for d in re.findall(r"\d{4}-\d\d-\d\d", document) if d not in dates]

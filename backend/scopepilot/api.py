@@ -19,6 +19,7 @@ import fcntl
 import hashlib
 import json
 import os
+import re
 import secrets
 import shutil
 import tempfile
@@ -230,8 +231,9 @@ def _exact_transcript_occurrences(transcript: str, phrase: str) -> list[dict]:
 
     occurrences = []
     start = 0
-    while (index := transcript.find(phrase, start)) >= 0:
-        end = index + len(phrase)
+    pattern = re.compile(rf"(?<!\w){re.escape(phrase)}(?!\w)")
+    while match := pattern.search(transcript, start):
+        index, end = match.span()
         occurrences.append(
             {
                 "start_utf16": offsets[index],
