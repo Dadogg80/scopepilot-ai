@@ -1,0 +1,56 @@
+name: ScopePilot production release
+on:
+  workflow_dispatch:
+    inputs:
+      stage:
+        description: Release step
+        type: choice
+        options:
+          - build-backend-image
+          - deploy-frontend-after-cutover
+        required: true
+permissions:
+  contents: read
+  actions: read
+  id-token: write
+concurrency:
+  group: scopepilot-production
+  cancel-in-progress: false
+jobs:
+  release:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    environment: production
+    steps:
+      - uses: actions/checkout@v4
+      - name: Verify this commit passed CI on main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          result=$(gh run list --workflow verify.yml --branch main --commit "$GITHUB_SHA" --event push --limit 1 --json conclusion --jq '.[0].conclusion')
+          test "$result" = success
+      - uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Build backend image in ACR
+        if: inputs.stage == 'build-backend-image'
+        run: az acr build --registry scopepilotacr --platform linux/amd64 --image "scopepilot-api:git-$GITHUB_SHA" .
+      - name: Verify the target revision serves production
+        if: inputs.stage == 'deploy-frontend-after-cutover'
+        run: |
+          app=$(az containerapp show -g rg-scopepilot -n ca-scopepilot-api -o json)
+          revision=$(jq -er '.properties.latestReadyRevisionName' <<< "$app")
+          jq -e --arg revision "$revision" '.properties.latestRevisionName == $revision and (.properties.configuration.ingress.traffic | any(.weight == 100 and (.revisionName == $revision or .latestRevision == true)))' <<< "$app"
+          revisions=$(az containerapp revision list -g rg-scopepilot -n ca-scopepilot-api -o json)
+          jq -e --arg revision "$revision" --arg image "scopepilotacr.azurecr.io/scopepilot-api:git-$GITHUB_SHA" '[.[] | select(.properties.active)] | length == 1 and .[0].name == $revision and .[0].properties.template.containers[0].image == $image' <<< "$revisions"
+          fqdn=$(jq -er '.properties.configuration.ingress.fqdn' <<< "$app")
+          curl --fail --silent --show-error "https://$fqdn/health" | jq -e '.status == "ok"'
+      - name: Deploy the verified commit to Vercel
+        if: inputs.stage == 'deploy-frontend-after-cutover'
+        env:
+          VERCEL_TOKEN: ${{ secrets.VERCEL_TOKEN }}
+          VERCEL_ORG_ID: ${{ vars.VERCEL_ORG_ID }}
+          VERCEL_PROJECT_ID: ${{ vars.VERCEL_PROJECT_ID }}
+        run: npx --yes vercel@50 deploy --prod --yes --token "$VERCEL_TOKEN"

@@ -25,6 +25,7 @@ import tempfile
 from contextlib import asynccontextmanager, contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
+from typing import Literal
 from uuid import UUID, uuid4
 
 from fastapi import BackgroundTasks, FastAPI, File, Form, Header, HTTPException, Request, Security, UploadFile
@@ -943,6 +944,28 @@ def retry(
     )
 
 
+class RunVisibility(BaseModel):
+    visibility: Literal["active", "archived", "trash"]
+
+
+def _visibility_path(run_id: str) -> Path:
+    return RUNS / "visibility" / _state_file(run_id).name
+
+
+@app.post("/runs/{run_id}/visibility")
+def change_visibility(run_id: str, change: RunVisibility) -> RunVisibility:
+    _load(run_id)
+    path = _visibility_path(run_id)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.NamedTemporaryFile(dir=path.parent, mode="w", delete=False) as temporary:
+        temporary.write(change.visibility)
+    try:
+        os.replace(temporary.name, path)
+    finally:
+        Path(temporary.name).unlink(missing_ok=True)
+    return change
+
+
 @app.get("/runs")
 def list_runs() -> list[dict]:
     """Newest first, with what a list needs."""
@@ -958,9 +981,12 @@ def list_runs() -> list[dict]:
         document = (result.get("proposal") or {}).get("dto") or {}
         clarifications_for_run = _clarifications_for_state(state)
         clarification_progress = state.get("clarification_progress") or {}
+        visibility_path = _visibility_path(state["id"])
+        visibility = visibility_path.read_text() if visibility_path.exists() else "active"
         runs.append(
             {
                 "id": state["id"],
+                "visibility": visibility,
                 "created_at": state["created_at"],
                 "lineage_sequence": state.get("lineage_sequence", 0),
                 "status": request["status"] if request else state["status"],

@@ -1,6 +1,6 @@
 import { expect, test } from "vitest";
 import type { RunSummary } from "@/lib/api";
-import { amounts, attention, currentProposals, currentRuns, funnel, marginHealth } from "@/lib/dashboard";
+import { amounts, attention, currentProposals, currentRuns, projectRuns, funnel, marginHealth } from "@/lib/dashboard";
 
 const run = (id: string, status: string, extra: Partial<RunSummary> = {}): RunSummary => ({
   id, status, created_at: "2026-12-13T10:00:00", customer_name: id, project_name: "P",
@@ -74,4 +74,11 @@ test("proposal counters honor explicit status without replacing dashboard execut
   const pending = run("new", "running", { approval_status: "awaiting_approval", lineage_id: "lineage-2" });
   expect(currentProposals([old, pending]).map((item) => item.id)).toEqual(["new"]);
   expect(attention([old, pending])).toEqual([]);
+});
+
+test("project cards combine named runs across lineages and keep different customers separate", () => {
+  const first = run("a", "approved", { customer_name: "Example" });
+  const second = run("b", "failed", { customer_name: " example ", created_at: "2026-12-14T10:00:00" });
+  const other = run("c", "blocked");
+  expect(projectRuns([first, second, other])).toEqual([[second, first], [other]]);
 });
