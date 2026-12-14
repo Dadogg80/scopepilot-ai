@@ -100,14 +100,14 @@ _FEATURE_LIST = re.compile(
 # The subject and fields are bounded so a mention of a dashboard cannot bless
 # nearby free text, seller-specific values, or a separate disclosure.
 _DASHBOARD_FIELD = (
-    r"(?:estimated hours|hours|effort|progress|(?:project )?costs?|(?:sales )?prices|pricing|"
+    r"(?:(?:estimated )?(?:hours|effort)|progress|(?:project )?costs?|(?:sales )?prices|pricing|"
     r"(?:project |profit |gross )?margins?|coverage ratio|"
     r"(?:system|platform) (?:health|status|diagnostics))"
 )
 _DASHBOARD_FIELDS = re.compile(
     r"\b(?:monitor|view|track|display)\s+project\s+"
     r"(?:overview|progress|status|finances|financials|financial (?:performance|metrics|overview)|"
-    r"metrics|economics|performance|profitability)\s+(?:with|including)\s+"
+    r"metrics|economics|performance|profitability)\s+(?:with|including|using)\s+"
     + _field_list(_DASHBOARD_FIELD),
     re.IGNORECASE,
 )

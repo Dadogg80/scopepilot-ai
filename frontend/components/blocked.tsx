@@ -91,7 +91,11 @@ function renderTranscript(
 }
 
 /** Why a run stopped, with only explicit, occurrence-specific transcript edits. */
-export function BlockedPanel({ run, onRetry }: { run: Run; onRetry: (transcript?: string) => Promise<void> }) {
+export function BlockedPanel({ run, onRetry, onRevalidate }: {
+  run: Run;
+  onRetry: (transcript?: string) => Promise<void>;
+  onRevalidate?: () => Promise<void>;
+}) {
   const groups = groupReasons(run.result?.blocking_reasons ?? []);
   const sources = [...new Set(groups.map((group) => group.source))];
   const original = run.transcript ?? "";
@@ -120,6 +124,19 @@ export function BlockedPanel({ run, onRetry }: { run: Run; onRetry: (transcript?
       await onRetry(transcript);
     } catch {
       setActionError("We couldn't start a new run. Your original transcript is unchanged; please try again.");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function recheck() {
+    if (!onRevalidate) return;
+    setBusy(true);
+    setActionError("");
+    try {
+      await onRevalidate();
+    } catch (error) {
+      setActionError(error instanceof Error ? error.message : "Couldn't recheck the saved proposal.");
     } finally {
       setBusy(false);
     }
@@ -188,8 +205,12 @@ export function BlockedPanel({ run, onRetry }: { run: Run; onRetry: (transcript?
       )}
       {sources.map((source) => <p key={source} className="help"><strong>{source}:</strong> {HINTS[source]}</p>)}
       <div className="flex flex-wrap items-center gap-3">
+        {run.can_revalidate_proposal && onRevalidate &&
+          <button disabled={busy} onClick={recheck}>Recheck saved proposal</button>}
         <button disabled={busy} onClick={() => again()}>Run again with the same input</button>
       </div>
+      {run.can_revalidate_proposal && onRevalidate &&
+        <p className="help">Rechecks only the saved draft. No agents run, and nothing is approved or sent.</p>}
 
       {original && (
         <section aria-labelledby="transcript-issues" className="space-y-3">

@@ -42,6 +42,7 @@ from .config import setting
 from .contract import create_contract
 from .orchestrator import run_chain
 from .pricing_tool import MARKETS
+from .proposal import build_dto, check_draft
 from .transcription import as_text, transcribe
 
 # RUNS_DIR points at a mounted volume (Azure Files) in Container Apps; locally it is runs/.
@@ -955,6 +956,107 @@ def retry(
     )
 
 
+def _has_recheckable_proposal(state: dict) -> bool:
+    result = state.get("result") or {}
+    proposal = result.get("proposal") or {}
+    review = result.get("risk_quality")
+    problems = proposal.get("problems")
+    return (
+        state.get("status") == "blocked"
+        and result.get("status") == "blocked"
+        and isinstance(review, dict) and not review.get("blocking")
+        and proposal.get("status") == "blocked"
+        and isinstance(proposal.get("draft"), dict)
+        and isinstance(problems, list) and bool(problems)
+        and all(isinstance(problem, str) and problem.startswith("unsupported functional wording: ") for problem in problems)
+        and result.get("blocking_reasons") == [f"Proposal: {problem}" for problem in problems]
+    )
+
+
+def _finish_proposal_recheck(state: dict, store: Path) -> dict:
+    try:
+        request = approvals.ensure_request(store, {
+            **state["result"],
+            "lineage_id": state["lineage_id"],
+            "lineage_sequence": state["lineage_sequence"],
+            "parent_run_id": state["parent_run_id"],
+        })
+        state.update(status=request["status"], supersedes_run_id=request.get("supersedes_run_id"))
+        _save(state)
+    except (approvals.ApprovalError, OSError):
+        raise HTTPException(503, "Could not save the rechecked draft. Retry to recover it safely.") from None
+    return _submission_response(state)
+
+
+@app.post("/runs/{run_id}/revalidate-proposal")
+def revalidate_proposal(run_id: str) -> dict:
+    """Recheck a saved proposal from the latest revision, never call an agent."""
+    original = _load(run_id)
+    lineage_id = original.get("lineage_id") or original["id"]
+    source_id = original["id"]
+    descriptor = _acquire_lineage(lineage_id)
+    try:
+        source = _load(source_id)
+        visibility = _visibility_path(source_id)
+        if visibility.exists() and visibility.read_text() != "active":
+            raise HTTPException(409, "Only an active run can be rechecked.")
+        latest = _lineage_states(lineage_id)[-1]
+        store = RUNS / "approvals"
+        if latest.get("proposal_rechecked_from") == source_id:
+            if latest["status"] == "running":
+                return _finish_proposal_recheck(latest, store)
+            return _submission_response(latest)
+        if latest["id"] != source_id or not _has_recheckable_proposal(source):
+            raise HTTPException(409, "Only the latest run blocked solely by proposal wording can be rechecked.")
+        if approvals.has_lineage_requests(store, lineage_id):
+            raise HTTPException(409, "This project already has an approval history. No prior proposal was changed.")
+
+        result = source["result"]
+        draft = dict(result["proposal"]["draft"])
+        try:
+            today = datetime.now(timezone.utc).date()
+            quote_date = date.fromisoformat(source["created_at"][:10])
+            expires = date.fromisoformat(draft["valid_until"])
+            if expires < today:
+                raise HTTPException(409, "The stored offer expired. Rechecking cannot extend it.")
+            pricing = result["financial"]["pricing"]
+            plan = None if result.get("resource_plan_problems") else result.get("resource_plan")
+            dto = build_dto(
+                result["scope_requirements"], plan, pricing,
+                customer_name=source["input"]["customer_name"], project_name=source["input"]["project_name"],
+                today=quote_date, version="1", project_id=f"P-{source_id[:8]}",
+            )
+            if dto["valid_until"] != expires.isoformat():
+                raise HTTPException(409, "The validity settings changed. The stored offer was not changed.")
+            document, problems = check_draft(draft, dto, pricing)
+        except (KeyError, TypeError, ValueError):
+            raise HTTPException(409, "The saved proposal is incomplete. No proposal was created.") from None
+        if document is None or problems:
+            raise HTTPException(409, "The saved draft still fails proposal validation. No proposal was created.")
+
+        child_id = str(uuid4())
+        check_time = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        metrics = {"executed": 0, "reused": 1}
+        child_result = {**result, "run_id": child_id, "status": "awaiting_approval", "blocking_reasons": [],
+                        "execution_metrics": metrics, "executed_agents": [], "reused_agents": ["proposal-agent"],
+                        "proposal": {"status": "draft", "document": document, "draft": draft, "dto": dto}}
+        child_result.pop("blocking_issues", None)
+        child = {
+            "id": child_id, "lineage_id": lineage_id, "lineage_sequence": latest.get("lineage_sequence", 0) + 1,
+            "parent_run_id": source_id, "supersedes_run_id": None, "proposal_rechecked_from": source_id,
+            "status": "running", "created_at": check_time, "result": child_result, "error": None,
+            "input": source["input"], "clarifications": _clarifications_for_state(source),
+            "steps": [{"name": "proposal-agent", "status": "done", "started_at": check_time, "ended_at": check_time}],
+            "execution_metrics": metrics, "executed_agents": [], "reused_agents": ["proposal-agent"],
+        }
+        # Save the validated result before creating approval state, as the full
+        # pipeline does. Startup or a repeated click can finish a partial write.
+        _save(child)
+        return _finish_proposal_recheck(child, store)
+    finally:
+        _release_file_lock(descriptor)
+
+
 class RunVisibility(BaseModel):
     visibility: Literal["active", "archived", "trash"]
 
@@ -1080,6 +1182,7 @@ def get_run(run_id: str) -> dict:
     state["lineage_id"] = state.get("lineage_id") or state["id"]
     state["parent_run_id"] = state.get("parent_run_id")
     state["lineage_history"] = _lineage_history(state["lineage_id"])
+    state["can_revalidate_proposal"] = _has_recheckable_proposal(state)
     return state
 
 

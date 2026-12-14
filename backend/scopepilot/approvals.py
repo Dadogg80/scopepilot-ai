@@ -246,6 +246,14 @@ def list_requests(store: Path) -> list[dict]:
     ]
 
 
+def has_lineage_requests(store: Path, lineage_id: str) -> bool:
+    """Check for any approval history without reconciling or mutating it."""
+    return any(
+        request.get("lineage_id", request["id"]) == lineage_id
+        for request in _list_requests_raw(store)
+    )
+
+
 def _reconcile_lineage_locked(store: Path, lineage_id: str) -> None:
     requests = [
         request

@@ -72,7 +72,7 @@ Priority is a proposed ordering for owner review: P0 is a production-acceptance 
 | BL-15 | Task 05 | P1 | Pending | With owner authorization, synchronize approved Foundry agent instruction/schema changes and run synthetic evaluations; preserve runtime models and approval safeguards. |
 | BL-16 | Tasks 05/07 | P0 | In review | Complete owner-confirmed answers converge across repeated questions without losing history or provenance; partial answers and genuinely new material risks remain visible, and unaffected agent outputs are reused. The local Foundry instruction updates are not deployed. |
 | BL-17 | Task 06 | P0 | Pending | Complete integrated QA, security review and production acceptance; all release gates pass and the owner explicitly accepts outstanding limitations. |
-| BL-18 | Task 07 | P0 | In review | Production exposed false positives for grounded configuration and dashboard wording. Validate the bounded matcher against synthetic feature descriptions and confidential claims; then verify the deployed behavior without sending or approving any proposal. |
+| BL-18 | Task 07 | P0 | In review | PR #11 cleared all five findings on a stored draft; a fresh app run exposed another dashboard phrase variant. Cover it with synthetic regression and add explicit saved-draft revalidation without calling agents or touching the original run. |
 | BL-19 | Production QA | P1 | Verified | PR #10 deployed; a production replay confirmed that repaired estimation reached Plan and all eight stages completed. Proposal validation remains a separate issue under BL-18. |
 | BL-20 | Production QA | P1 | Pending | Add durable result checkpoints and resume from the last validated step; verify proposal-only regeneration and unchanged approvals on synthetic data. |
 

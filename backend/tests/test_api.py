@@ -800,3 +800,95 @@ def test_visibility_changes_preserve_run_and_proposal(client):
         assert response.status_code == 200
         assert client.get("/runs").json()[0]["visibility"] == folder
         assert client.get(f"/runs/{run_id}/proposal").json() == proposal
+
+
+def _saved_wording_block(client, monkeypatch, *, summary=None, blocker=None, expired=False):
+    from datetime import datetime, timedelta, timezone
+    from test_proposal import PRICING, draft
+    from scopepilot.proposal import build_dto
+
+    reason = blocker or "unsupported functional wording: 'costs'"
+    scope = {
+        "functional_requirements": [
+            {"id": "FR-1", "text": "Configure cost management and calculate target margins."},
+        ],
+        "assumptions": [],
+    }
+
+    def blocked_chain(transcript, run_id, **options):
+        day = datetime.now(timezone.utc).date()
+        quote_date = day - timedelta(days=60) if expired else day
+        basis = build_dto(scope, None, PRICING, project_name="Synthetic portal",
+                          customer_name="Example buyer", today=quote_date)
+        return {
+            "run_id": run_id, "status": "blocked", "scope_requirements": scope,
+            "financial": {"pricing": PRICING, "assessment": {}}, "risk_quality": {"findings": []},
+            "proposal": {"status": "blocked", "problems": [reason], "draft": draft(
+                summary=summary or "Monitor project finances using estimated effort, costs, sales prices and margins.",
+                valid_until=basis["valid_until"],
+            )},
+            "blocking_reasons": [f"Proposal: {reason}"],
+        }
+
+    monkeypatch.setattr(api, "run_chain", blocked_chain)
+    run_id = start(client, customer_name="Example buyer", project_name="Synthetic portal", transcript="Synthetic notes").json()["run_id"]
+    monkeypatch.setattr(api, "run_chain", lambda *args, **kwargs: pytest.fail("Rechecking must not call any agent"))
+    return run_id
+
+
+def test_recheck_saved_proposal_creates_only_one_unapproved_revision(client, monkeypatch):
+    src = _saved_wording_block(client, monkeypatch)
+    assert client.get(f"/runs/{src}").json()["can_revalidate_proposal"]
+    original = api._state_file(src).read_bytes()
+    url = f"/runs/{src}/revalidate-proposal"
+    assert TestClient(api.app).post(url).status_code == 401
+    r = client.post(url)
+    assert r.status_code == 200, r.text
+    assert client.post(url).json() == r.json()
+    recovered = r.json()["run_id"]
+    assert recovered != src
+    assert api._state_file(src).read_bytes() == original
+    state = client.get(f"/runs/{recovered}").json()
+    assert state["status"] == "awaiting_approval"
+    assert state["parent_run_id"] == src and state["lineage_id"] == src
+    assert state["execution_metrics"]["executed"] == 0
+    assert not state["result"]["blocking_reasons"]
+    proposal = client.get(f"/runs/{recovered}/proposal").json()
+    assert proposal["approved"] is False and "4048.50" in proposal["document"]
+    assert "internal margins" not in proposal["document"]
+    assert not (api.RUNS / "approvals" / recovered / "approved.md").exists()
+
+
+@pytest.mark.parametrize("options", [
+    {"summary": "Our internal margins are 31%."},
+    {"blocker": "an employee name"},
+    {"expired": True},
+])
+def test_recheck_refuses_invalid_disclosures_other_blockers_and_expired_drafts(client, monkeypatch, options):
+    src = _saved_wording_block(client, monkeypatch, **options)
+    path = api._state_file(src)
+    original = path.read_bytes()
+    assert client.post(f"/runs/{src}/revalidate-proposal").status_code == 409
+    assert list(path.parent.glob("*.json")) == [path]
+    assert path.read_bytes() == original
+    assert approvals.list_requests(api.RUNS / "approvals") == []
+
+
+def test_recheck_will_not_override_existing_approval_history(client, monkeypatch):
+    src = _saved_wording_block(client, monkeypatch)
+    approvals.create_request(api.RUNS / "approvals", approval_result(run_id="other", lineage_id=src))
+    assert client.post(f"/runs/{src}/revalidate-proposal").status_code == 409
+    assert approvals.find_request(api.RUNS / "approvals", "other")["status"] == "awaiting_approval"
+
+
+def test_retrying_an_interrupted_recheck_reuses_the_saved_revision(client, monkeypatch):
+    src = _saved_wording_block(client, monkeypatch)
+    ensure = approvals.ensure_request
+    def interrupted(*args, **kwargs):
+        raise OSError("simulated failure")
+    monkeypatch.setattr(approvals, "ensure_request", interrupted)
+    assert client.post(f"/runs/{src}/revalidate-proposal").status_code == 503
+    monkeypatch.setattr(approvals, "ensure_request", ensure)
+    new = client.post(f"/runs/{src}/revalidate-proposal").json()["run_id"]
+    assert client.get(f"/runs/{new}").json()["status"] == "awaiting_approval"
+    assert len(list((api.RUNS / "api").glob("*.json"))) == 2

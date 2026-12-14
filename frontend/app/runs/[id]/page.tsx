@@ -65,6 +65,11 @@ export default function RunDetail() {
     }
   }
 
+  async function revalidate() {
+    const { run_id } = await api<{ run_id: string }>(`/runs/${id}/revalidate-proposal`, { method: "POST" });
+    router.push(`/runs/${run_id}`);
+  }
+
   if (!run) return error ? <ErrorNote>{error}</ErrorNote> : <p role="status">Loading the run…</p>;
 
   const done = AGENTS.filter(([name]) => run.steps.some((s) => s.name === name && s.status === "done")).length;
@@ -79,13 +84,17 @@ export default function RunDetail() {
         <div className="flex flex-wrap items-center gap-3">
           <h1 className="!text-3xl">{run.customer_name || `Run ${id.slice(0, 8)}`}</h1>
           <Chip status={status} />
-          <span className="ml-auto text-sm tabular-nums text-slate-200">{done} of 8 steps{elapsed > 0 && `, ${elapsed} s`}</span>
+          <span className="ml-auto text-sm tabular-nums text-slate-200">{run.proposal_rechecked_from
+            ? "Saved proposal rechecked"
+            : `${done} of 8 steps${elapsed > 0 ? `, ${elapsed} s` : ""}`}</span>
         </div>
         {run.project_name && <p className="text-slate-200">{run.project_name}</p>}
-        <div role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={8} aria-valuenow={done} className="h-1.5 overflow-hidden rounded-full bg-white/20">
+        {run.proposal_rechecked_from ? (
+          <Link href={`/runs/${run.proposal_rechecked_from}`} className="text-sm underline">View the original run</Link>
+        ) : <><div role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={8} aria-valuenow={done} className="h-1.5 overflow-hidden rounded-full bg-white/20">
           <div className="h-full bg-glow transition-[width] duration-700 motion-reduce:transition-none" style={{ width: `${(done / 8) * 100}%` }} />
         </div>
-        <Pipeline steps={run.steps} />
+        <Pipeline steps={run.steps} /></>}
       </header>
 
       {pricing && (
@@ -105,7 +114,8 @@ export default function RunDetail() {
       {run.approval_status && status !== "awaiting_approval" && <Link href={`/runs/${id}/review`} className="cta">Open the proposal</Link>}
 
       {error && <ErrorNote>{error}</ErrorNote>}
-      {(run.status === "failed" || run.status === "blocked") && <BlockedPanel key={run.id} run={run} onRetry={retry} />}
+      {(run.status === "failed" || run.status === "blocked") &&
+        <BlockedPanel key={run.id} run={run} onRetry={retry} onRevalidate={revalidate} />}
       {!active && <OpenQuestions key={run.id} run={run} onRerun={(answers, reopenings, deferrals) => retry(undefined, answers, reopenings, deferrals)} />}
 
       <Steps steps={run.steps} now={now} detail={(name) => stepResult(name, run.result)} />
