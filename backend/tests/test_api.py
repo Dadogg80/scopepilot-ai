@@ -892,3 +892,26 @@ def test_retrying_an_interrupted_recheck_reuses_the_saved_revision(client, monke
     new = client.post(f"/runs/{src}/revalidate-proposal").json()["run_id"]
     assert client.get(f"/runs/{new}").json()["status"] == "awaiting_approval"
     assert len(list((api.RUNS / "api").glob("*.json"))) == 2
+
+
+def test_open_saved_contract_is_read_only_and_requires_unchanged_approval(client):
+    run_id = start(client).json()["run_id"]
+    url = f"/runs/{run_id}/contract"
+    assert TestClient(api.app).get(url).status_code == 401
+    assert client.get(url).status_code == 409
+    assert client.post(f"/runs/{run_id}/approval", json={"decision": "approve", "by": "Test owner"}).status_code == 200
+    folder = api.RUNS / "approvals" / run_id
+    path = folder / "contract-draft.md"
+    assert client.get(url).json() == {"document": None}
+    assert client.get(f"/runs/{run_id}").json()["has_contract_draft"] is False
+    assert not path.exists()
+
+    document = "# Unsigned test contract\n\nSynthetic Test Street"
+    path.write_text(document, encoding="utf-8")
+    before = path.stat().st_mtime_ns
+    assert client.get(url).json() == {"document": document}
+    assert path.stat().st_mtime_ns == before
+    assert client.get(f"/runs/{run_id}").json()["has_contract_draft"] is True
+    assert client.get("/runs").json()[0]["has_contract_draft"] is True
+    (folder / "approved.md").write_text("Different proposal", encoding="utf-8")
+    assert client.get(url).status_code == 409

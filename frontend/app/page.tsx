@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { Kpi } from "@/components/charts";
-import { AttentionQueue, Funnel, MarginHealth } from "@/components/dashboard";
+import { AttentionQueue, Funnel, MarginHealth, ProjectDocumentLinks } from "@/components/dashboard";
 import { Chip, ErrorNote } from "@/components/ui";
 import { api, json, type RunVisibility, type RunSummary } from "@/lib/api";
 import { amounts, currentProposals, currentRuns, projectRuns, proposalStatus } from "@/lib/dashboard";
@@ -150,6 +150,7 @@ export default function Dashboard() {
                       </span>
                       <span className="help mt-2 block">{shortDate(run.created_at)}{stopped ? " · Stopped before a proposal" : ""}</span>
                     </Link>
+                    <ProjectDocumentLinks runs={group} />
                     <Link href={`/runs/${run.id}/history`} className="mt-3 inline-block text-sm font-semibold text-accent underline underline-offset-2">
                       View version history<span className="sr-only"> for {run.customer_name || run.id}</span>
                     </Link>

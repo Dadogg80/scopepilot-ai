@@ -17,7 +17,7 @@ async function apiKey() {
 }
 
 // Exact paths only: a diagnostics check is never chosen by the caller, so there are no IDs here.
-const readRoutes = /^\/(?:runs(?:\/[\da-f-]{36}(?:\/proposal)?)?|diagnostics)$/i;
+const readRoutes = /^\/(?:runs(?:\/[\da-f-]{36}(?:\/(?:proposal|contract))?)?|diagnostics)$/i;
 const writeRoutes = /^\/(?:transcriptions|runs(?:\/[\da-f-]{36}\/(?:retry|revalidate-proposal|approval|contract|visibility))?|diagnostics\/deep)$/i;
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const RETRY_ROUTE = /^\/runs\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/retry$/;

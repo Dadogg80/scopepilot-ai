@@ -39,7 +39,7 @@ from pydantic import BaseModel, Field
 from . import approvals, clarifications, diagnostics, progress, telemetry
 from .agents.foundry_client import describe_error
 from .config import setting
-from .contract import create_contract
+from .contract import contract_draft_path, create_contract, read_contract
 from .orchestrator import run_chain
 from .pricing_tool import MARKETS
 from .proposal import build_dto, check_draft
@@ -1104,6 +1104,8 @@ def list_runs() -> list[dict]:
                 "lineage_sequence": state.get("lineage_sequence", 0),
                 "status": request["status"] if request else state["status"],
                 "approval_status": request["status"] if request else None,
+                "has_contract_draft": bool(request and request["status"] == "approved"
+                                           and contract_draft_path(RUNS / "approvals", state["id"]).is_file()),
                 "lineage_id": state.get("lineage_id") or state["id"],
                 "parent_run_id": state.get("parent_run_id"),
                 "supersedes_run_id": state.get("supersedes_run_id")
@@ -1173,11 +1175,15 @@ def get_run(run_id: str) -> dict:
     try:
         request = approvals.find_request(RUNS / "approvals", state["id"])
         state["approval_status"] = request["status"]
+        state["has_contract_draft"] = request["status"] == "approved" and contract_draft_path(
+            RUNS / "approvals", state["id"]
+        ).is_file()
         state["proposal_version"] = request["version"]
         state["supersedes_run_id"] = state.get("supersedes_run_id") or request.get("supersedes_run_id")
         state["status"] = request["status"]
     except approvals.ApprovalError:
         state["approval_status"] = None
+        state["has_contract_draft"] = False
         state["proposal_version"] = None
     state["lineage_id"] = state.get("lineage_id") or state["id"]
     state["parent_run_id"] = state.get("parent_run_id")
@@ -1257,6 +1263,16 @@ def decide(run_id: str, approval: Approval) -> dict:
 class Contract(BaseModel):
     customer_org_no: str = ""
     customer_address: str = ""
+
+
+@app.get("/runs/{run_id}/contract")
+def get_contract(run_id: str) -> dict:
+    request = _request(run_id)
+    try:
+        document = read_contract(RUNS / "approvals", request)
+    except approvals.ApprovalError as error:
+        raise HTTPException(409, str(error)) from None
+    return {"document": document}
 
 
 @app.post("/runs/{run_id}/contract")

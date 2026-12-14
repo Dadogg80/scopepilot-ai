@@ -299,3 +299,12 @@ test("forwards proposal rechecks only as a same-origin POST on an exact run rout
   expect((await POST(new Request(url, { method: "POST", headers: browser }))).status).toBe(202);
   expect(String(upstream.mock.calls[0][0])).toBe(`http://127.0.0.1:8000/runs/${id}/revalidate-proposal`);
 });
+
+test("GET forwards the saved contract only through the configured dashboard origin", async () => {
+  const url = `http://localhost:3000/api/runs/${id}/contract`;
+  expect((await GET(new Request(url, { headers: { host } }))).status).toBe(403);
+  expect(upstream).not.toHaveBeenCalled();
+  expect((await GET(new Request(url, { headers: browser }))).status).toBe(202);
+  expect(String(upstream.mock.calls[0][0])).toBe(`http://127.0.0.1:8000/runs/${id}/contract`);
+  expect(upstream.mock.calls[0][1]?.method).toBe("GET");
+});

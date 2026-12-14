@@ -106,6 +106,7 @@ export type ClarificationProgress = {
 };
 
 export type Run = {
+  has_contract_draft?: boolean;
   can_revalidate_proposal?: boolean;
   proposal_rechecked_from?: string;
   id: string;
@@ -143,6 +144,7 @@ export type LineageEntry = {
 export type RunVisibility = "active" | "archived" | "trash";
 
 export type RunSummary = {
+  has_contract_draft?: boolean;
   visibility?: RunVisibility;
   id: string; created_at: string; status: string; customer_name: string; project_name: string;
   total_price: string | null; currency: string | null; margin_percent?: string | null; margin_status?: string | null;

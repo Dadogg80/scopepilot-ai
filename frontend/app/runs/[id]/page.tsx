@@ -111,7 +111,13 @@ export default function RunDetail() {
           <Link href={`/runs/${id}/review`} className="cta">Review &amp; approve</Link>
         </div>
       )}
-      {run.approval_status && status !== "awaiting_approval" && <Link href={`/runs/${id}/review`} className="cta">Open the proposal</Link>}
+      {run.approval_status && status !== "awaiting_approval" && (
+        <div className="flex flex-wrap gap-3">
+          <Link href={`/runs/${id}/review`} className="cta">Open proposal</Link>
+          {run.has_contract_draft && status === "approved" &&
+            <Link href={`/runs/${id}/contract`} className="cta">Open contract draft</Link>}
+        </div>
+      )}
 
       {error && <ErrorNote>{error}</ErrorNote>}
       {(run.status === "failed" || run.status === "blocked") &&

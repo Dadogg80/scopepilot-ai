@@ -38,6 +38,23 @@ def create_contract(store: Path, id_prefix: str, customer_org_no: str = "", cust
         return _create_contract_locked(store, id_prefix, customer_org_no, customer_address)
 
 
+def contract_draft_path(store: Path, run_id: str) -> Path:
+    return store / run_id / "contract-draft.md"
+
+
+def read_contract(store: Path, request: dict) -> str | None:
+    """Read an existing draft without rendering, saving, or reapproving it."""
+    run_id = request["id"]
+    with approvals.lineage_guard(store, request.get("lineage_id") or run_id):
+        current = approvals.find_request(store, run_id)
+        if not approvals._is_approval_valid_locked(store, current):
+            raise approvals.ApprovalError("A contract is available only for an approved, unchanged proposal")
+        try:
+            return contract_draft_path(store, run_id).read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
+
+
 def _create_contract_locked(store: Path, id_prefix: str, customer_org_no: str, customer_address: str) -> Path:
     request = approvals.find_request(store, id_prefix)
     if not approvals._is_approval_valid_locked(store, request):
@@ -71,6 +88,6 @@ def _create_contract_locked(store: Path, id_prefix: str, customer_org_no: str, c
     template = (TEMPLATE_DIR / "contract-template.md").read_text(encoding="utf-8")
     template = re.sub(r"<!--.*?-->\s*", "", template, flags=re.DOTALL)  # notes for maintainers only
     text = re.sub(r"\{\{(\w+)\}\}", lambda match: str(values[match[1]]), template)
-    path = store / request["id"] / "contract-draft.md"
-    path.write_text(text, encoding="utf-8")
+    path = contract_draft_path(store, request["id"])
+    approvals._write(path, text)
     return path
