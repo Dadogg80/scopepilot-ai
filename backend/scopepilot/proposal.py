@@ -53,7 +53,8 @@ _CUSTOMER_FEATURE_TERMS = re.compile(
 # A requirement authorizes terminology in a local description of product
 # functionality, not every occurrence of a financial word in the offer.
 _FEATURE_PHRASES = {
-    "cost": r"\bcost (?:management|tracking|calculations?|allocation|reporting|data|records?)\b|"
+    "cost": r"\bcost management with (?:fixed )?monthly costs? per (?:person|employee|resource|team member)\b|"
+            r"\bcost (?:management|tracking|calculations?|allocation|reporting|data|records?)\b|"
             r"\bcost (?:allocation|distribution) (?:method|logic|rules)\b|"
             r"\b(?:manage|track|calculate|allocate|record|configure|register|monitor|view) (?:monthly |employee |project |their own )?costs?\b|"
             r"\bmonthly (?:employee )?cost (?:configuration|management|allocation)\b|"
@@ -73,19 +74,41 @@ _FEATURE_PATTERNS = {key: re.compile(pattern, re.IGNORECASE) for key, pattern in
 # Only explicit product actions followed by a bounded vocabulary of data fields
 # can authorize coordinated lists. Never extend a match into arbitrary prose.
 _FEATURE_LIST_ITEM = (
-    r"(?:company (?:info|information|data)|team (?:members|resources)|employees|roles|"
+    r"(?:company (?:info|information|data)|team (?:members|resources)|teams|employees|roles|"
     r"competencies|skills|availability|capacity|transcripts|user profiles|technical components|offers|approvals|"
     r"(?:(?:fixed )?monthly |employee |personnel |project |resource )?costs?|"
-    r"sales prices|coverage ratio|contribution margin|(?:project |target |profit |gross )?margins?|"
+    r"(?:role[- ]based )?sales prices|prices|pricing|coverage ratio|contribution margin|"
+    r"(?:project |target |profit |gross )?margins?|"
     r"risk (?:management|assessments?|analys[ei]s)|salar(?:y|ies)|financial report(?:ing|s)?|"
     r"(?:role[- ]based )?(?:hourly )?(?:billing |sales )?rates?)"
 )
+_FEATURE_LIST_SEPARATOR = r"(?:\s*,\s*(?:and\s+)?|\s+and\s+)"
+
+
+def _field_list(item: str) -> str:
+    return item + r"\b(?:" + _FEATURE_LIST_SEPARATOR + item + r"\b)+"
+
+
 _FEATURE_LIST = re.compile(
     r"\b(?:calculat(?:e|es|ing)|manag(?:e|es|ing)|configur(?:e|es|ing)|"
     r"track(?:s|ing)?|record(?:s|ing)?|register(?:s|ing)?|monitor(?:s|ing)?|"
     r"stor(?:e|es|ing)|collect(?:s|ing)?|maintain(?:s|ing)?|"
-    r"with their own)\s+(?:their own\s+)?" + _FEATURE_LIST_ITEM + r"\b"
-    r"(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)" + _FEATURE_LIST_ITEM + r"\b)+",
+    r"with their own|configuration of)\s+(?:their(?: own)?\s+)?" + _field_list(_FEATURE_LIST_ITEM),
+    re.IGNORECASE,
+)
+# Monitoring descriptions authorize individual dashboard field labels only.
+# The subject and fields are bounded so a mention of a dashboard cannot bless
+# nearby free text, seller-specific values, or a separate disclosure.
+_DASHBOARD_FIELD = (
+    r"(?:estimated hours|hours|effort|progress|(?:project )?costs?|(?:sales )?prices|pricing|"
+    r"(?:project |profit |gross )?margins?|coverage ratio|"
+    r"(?:system|platform) (?:health|status|diagnostics))"
+)
+_DASHBOARD_FIELDS = re.compile(
+    r"\b(?:monitor|view|track|display)\s+project\s+"
+    r"(?:overview|progress|status|finances|financials|financial (?:performance|metrics|overview)|"
+    r"metrics|economics|performance|profitability)\s+(?:with|including)\s+"
+    + _field_list(_DASHBOARD_FIELD),
     re.IGNORECASE,
 )
 # A default product setting is not the seller's actual margin. The only
@@ -121,7 +144,7 @@ def _feature_concept(term: str) -> str:
 def _feature_spans(line: str) -> list[tuple[str, int, int]]:
     spans = [(concept, phrase.start(), phrase.end())
              for concept, pattern in _FEATURE_PATTERNS.items() for phrase in pattern.finditer(line)]
-    for phrase in _FEATURE_LIST.finditer(line):
+    for phrase in (*_FEATURE_LIST.finditer(line), *_DASHBOARD_FIELDS.finditer(line)):
         for term in _CUSTOMER_FEATURE_TERMS.finditer(line, phrase.start(), phrase.end()):
             concept = _feature_concept(term[0])
             if concept in _FEATURE_PATTERNS:

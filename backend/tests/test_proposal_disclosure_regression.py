@@ -87,3 +87,48 @@ def test_list_does_not_authorize_an_ungrounded_concept():
         draft(summary="The system calculates project costs and project margins."), basis, PRICING,
     )
     assert document is None and problems
+
+
+DASHBOARD_REQUIREMENTS = [
+    "Provide cost management for team setup.",
+    "Calculate project costs and configure target margin.",
+]
+
+
+@pytest.mark.parametrize(("field", "text"), [
+    ("summary", "Team leads can configure their teams, roles, skills, costs and pricing."),
+    ("scope_deliverables", "Self-service configuration of employees, competencies, costs and sales prices."),
+    ("scope_deliverables", "Provide cost management with fixed monthly costs per employee and role-based sales prices."),
+    ("scope_deliverables", "Monitor project financial performance with effort, costs, prices, margins and platform health."),
+])
+def test_grounded_configuration_and_dashboard_financial_wording(field, text):
+    basis = dto()
+    basis["requirements"] = DASHBOARD_REQUIREMENTS
+    document, problems = check_draft(
+        draft(**{field: [text] if field == "scope_deliverables" else text}), basis, PRICING,
+    )
+    assert document is not None and problems == []
+
+
+@pytest.mark.parametrize("summary", [
+    "Monitor project finances with hours, costs and margins. Our margins are high.",
+    "Monitor project finances with hours, internal costs and margins.",
+    "Monitor project finances with hours, costs, prices and margins of 42%.",
+    "Monitor project finances with hours, costs, prices and our margins.",
+    "Provide cost management with fixed monthly costs per person of NOK 64000.",
+    "Configuration of employees, roles and confidential costs.",
+    "Monitor project finances with internal figures, costs and margins.",
+])
+def test_configuration_and_dashboard_do_not_hide_internal_disclosure(summary):
+    basis = dto()
+    basis["requirements"] = DASHBOARD_REQUIREMENTS
+    document, problems = check_draft(draft(summary=summary), basis, PRICING)
+    assert document is None and problems
+
+
+def test_dashboard_terms_must_be_grounded_individually():
+    basis = dto()
+    basis["requirements"] = ["Provide cost management for team setup."]
+    text = "Monitor project finances with hours, costs, prices and margins."
+    document, problems = check_draft(draft(summary=text), basis, PRICING)
+    assert document is None and problems == ["unsupported functional wording: 'margins'"]
