@@ -181,3 +181,14 @@ test("shows a safe retry failure instead of the thrown exception", async () => {
   expect(await screen.findByText(/We couldn't start a new run/)).toBeTruthy();
   expect(container.textContent).not.toContain("Sensitive raw exception details");
 });
+
+
+test("shows safe catalog recovery advice without changing the transcript", () => {
+  render(<BlockedPanel run={makeRun({
+    status: "failed",
+    error: "Estimation referenced a component outside the approved catalog.",
+    result: null,
+  })} onRetry={vi.fn(async () => {})} />);
+  expect(screen.getByText(/No plan or price was produced/)).toBeTruthy();
+  expect(screen.getByRole("textbox", { name: "Transcript" })).toHaveProperty("value", transcript);
+});

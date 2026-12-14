@@ -26,6 +26,13 @@ class EstimateError(ValueError):
     """The counts cannot be sized. Safe to print."""
 
 
+class UnknownComponentError(EstimateError):
+    """An estimate claims reuse of a component outside the supplied catalog."""
+
+    def __init__(self):
+        super().__init__("Estimation referenced a component outside the approved catalog.")
+
+
 def sum_tasks(tasks: list[dict]) -> tuple[list[dict], dict]:
     by_role = {role: {kind: 0 for kind in KINDS} for role in ROLES}
     for task in tasks:
@@ -120,7 +127,7 @@ def size_estimate(counts: dict, component_library: list[dict]) -> dict:
     for item in reuse_items:
         component = library.get(item.get("component_id"))
         if component is None:
-            raise EstimateError(f"Unknown component: {item.get('component_id')!r}")
+            raise UnknownComponentError()
         add(f"Reuse: {component['name']}", component["integrationRole"], component["integrationHoursOnReuse"],
             item.get("requirement_ids", []), "integration hours from the component library", component["id"])
 

@@ -1,0 +1,10 @@
+# Production QA register
+
+| Item | Severity | Finding and reproduction | Cause / evidence | Fix and validation | Release |
+| --- | --- | --- | --- | --- | --- |
+| QA-01 | P1 | A run stopped after Estimate; Plan through Proposal did not start. Reproduce locally by returning an estimation reuse item with a synthetic ID absent from the catalog. | The production trace failed at `estimate.size`. The stored error classified the failure as an unknown component. Deterministic sizing rejected the estimator's invalid catalog reference before planning. | Retry only Estimation once with the approved catalog and deterministic revalidation, including requirement coverage. An invalid repair cannot reach planning. Regression tests cover repair, repeated failure, and missing coverage. | Proposed; see the linked pull request for CI and deployment status. The repair is not yet production-verified. |
+| QA-02 | P2 | The production dashboard displayed Health: Status unknown with a timeout explanation. | The UI reported that the check did not finish; the specific downstream cause is not established. | Compare bounded basic/deep diagnostics, per-check status and timeout behavior. | Open. |
+| QA-03 | P1 | The failed run exposed a full-run retry, not a resume or proposal-only action. | Code review: the run records progress while the final assembled result is saved later. | Design durable validated stage outputs and explicit resume and proposal-only generation. Verify against retries, stale inputs, and unchanged approvals. | Open. |
+| QA-04 | P1 | PR #8 backend image is deployed; synthetic end-to-end functional verification has not been performed in this investigation. | Active revision and image tag were observed. Deployment does not validate proposal behavior. | Confirm allowed financial scope and continued rejection of confidential or unsupported disclosures with synthetic data. | Verification pending. |
+
+No production agent runs were started during this investigation. No customer input, generated payloads, or internal exception details are included in this register.

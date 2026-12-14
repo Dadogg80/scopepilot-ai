@@ -22,7 +22,7 @@ from .guards import (
     normalise_plan,
 )
 from .plan_checks import check_plan
-from .sizing import size_estimate
+from .sizing import UnknownComponentError, size_estimate
 from .proposal import AGENT_FIELDS, build_dto, check_draft
 from .pricing_tool import price_estimate
 
@@ -190,13 +190,49 @@ def _run_steps(
         reused,
         previous_value=previous_result.get("estimation_counts"),
     )
-    # The agent only counts. The hours are computed here.
-    with telemetry.span("estimate.size") as sizing:
-        counts, notes = normalise_counts(counts)
-        result["guard_overrides"] = result["guard_overrides"] + notes
-        estimate = size_estimate(counts, library)
-        sizing.set_attribute("estimate.new_build_hours", estimate["totals"]["new_build_hours"])
-        sizing.set_attribute("estimate.reuse_hours", estimate["totals"]["reuse_hours"])
+    # Only deterministic sizing decides hours; never silently drop unsupported reuse.
+    def sized(raw_counts: dict) -> tuple[dict, list[str], dict]:
+        with telemetry.span("estimate.size") as sizing:
+            normalized, notes = normalise_counts(raw_counts)
+            try:
+                estimate = size_estimate(normalized, library)
+            except UnknownComponentError:
+                sizing.set_attribute("estimate.failure_reason", "unknown_component")
+                raise
+            sizing.set_attribute("estimate.new_build_hours", estimate["totals"]["new_build_hours"])
+            sizing.set_attribute("estimate.reuse_hours", estimate["totals"]["reuse_hours"])
+            return normalized, notes, estimate
+
+    try:
+        counts, notes, estimate = sized(counts)
+    except UnknownComponentError:
+        # Restart only Estimation once. Validate the corrected counts with the
+        # same catalog; a second invalid estimate must never reach planning.
+        executed.append(estimation_agent)
+        corrected = call_agent(estimation_agent, {
+            **estimation_input,
+            "previous_estimation_counts": counts,
+            "correction": (
+                "Correct the invalid reuse entries. Every reuse_items component_id must exactly "
+                "match an id in component_library and represent actual reusable functionality. "
+                "Where no catalog component applies, count the work as new build from the architecture. "
+                "Preserve covered requirements; do not drop or price work, and return the complete counts object."
+            ),
+        })
+        counts_before_repair = counts
+        counts, notes, estimate = sized(corrected)
+        required = {
+            requirement
+            for section in ("ui_view_groups", "backend_capabilities", "reuse_items")
+            for item in counts_before_repair.get(section, [])
+            for requirement in item.get("requirement_ids", [])
+        }
+        required.update(counts_before_repair.get("backend_core", {}).get("requirement_ids", []))
+        covered = {requirement for task in estimate["tasks"] for requirement in task["requirement_ids"]}
+        if not required.issubset(covered):
+            raise UnknownComponentError()
+        notes.append("Estimation was corrected once to use the approved component catalog.")
+    result["guard_overrides"] = result["guard_overrides"] + notes
 
     result["solution_architecture"] = architecture
     result["estimation_counts"] = counts
