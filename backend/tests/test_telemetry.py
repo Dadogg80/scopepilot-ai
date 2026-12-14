@@ -100,6 +100,41 @@ def test_changed_clarification_context_reuses_unaffected_agent_outputs(monkeypat
     assert revised["execution_metrics"] == {"executed": 2, "reused": 2}
 
 
+def test_revision_context_reaches_both_clarification_agents(monkeypatch, four_steps):
+    meeting = {"requirements": [], "decisions": [], "exclusions": [], "open_questions": []}
+    context = {
+        "previous_customer_questions_and_answers": [{
+            "status": "answered",
+            "customer_answer": "North",
+            "answers": [{"text": "North", "complete": True}],
+        }],
+        "submitted_customer_answers": [{"answer": "North", "complete": True}],
+    }
+    calls = []
+
+    def fake_call(name, content):
+        calls.append((name, content))
+        if name == "meeting-intelligence-agent":
+            return meeting
+        if name == "scope-requirements-agent":
+            return {"status": "blocked", "blocking_reasons": ["Synthetic scope blocker"]}
+        raise AssertionError(f"Unexpected agent: {name}")
+
+    monkeypatch.setattr(orchestrator, "call_agent", fake_call)
+    orchestrator.run_chain("Current synthetic transcript", revision_context=context)
+
+    assert calls == [
+        ("meeting-intelligence-agent", {
+            "transcript": "Current synthetic transcript",
+            "revision_context": context,
+        }),
+        ("scope-requirements-agent", {
+            "meeting_intelligence": meeting,
+            "revision_context": context,
+        }),
+    ]
+
+
 def test_root_span_sums_the_tokens_of_each_call(spans, monkeypatch, four_steps):
     def fake_call(name, content):
         with telemetry.span("agent.call") as current:

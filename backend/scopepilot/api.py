@@ -506,13 +506,22 @@ def _execute(state: dict, transcript: str, audio: Path | None, options: dict, li
             }
             for record_id in submitted_complete:
                 record = next((item for item in records if item["id"] == record_id), None)
-                emitted = any(source.get("run_id") == state["id"] for source in (record or {}).get("sources", []))
-                if record and record["status"] == "answered" and not emitted:
+                if record and record["status"] == "answered":
+                    emitted = any(source.get("run_id") == state["id"] for source in record["sources"])
+                    reason = (
+                        "A complete customer answer was received and the repeated question added no new "
+                        "evidence or changed blocking assessment."
+                        if emitted
+                        else (
+                            "A complete customer answer was received; neither clarification agent "
+                            "re-raised it in this revision."
+                        )
+                    )
                     records = clarifications.transition(
                         records,
                         record_id,
                         "resolved",
-                        reason="A complete customer answer was received and neither clarification agent re-raised it in this revision.",
+                        reason=reason,
                         at=revision_at,
                         run_id=state["id"],
                         revision=revision,

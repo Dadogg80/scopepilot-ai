@@ -1,5 +1,11 @@
 # Changelog V3 → V4
 
+## Clarification lifecycle convergence (14 December 2026)
+
+- A complete owner-confirmed answer is not reopened by the same question and previously recorded evidence. An identical re-emission remains in source/event history; a complete answer resolves unless new quoted evidence or a changed blocking assessment requires owner review.
+- Partial answers remain open. Changed answers and evidence/assessment-driven reopenings retain their prior answers, explicit reasons, run/revision provenance and audit events. Both clarification agents receive structured revision context; their local instruction addenda prioritize confirmed answers without suppressing new material risks.
+- Foundry instruction updates are documented as local proposals only. No Foundry schema, active version, model, tools or deployed configuration was changed.
+
 ## Meeting readback and project navigation (14 December)
 
 - Compare run ID and complete transcript while allowing only equivalent newline encodings on readback. A failed readback still retains the local draft and audio. Retry confirmation only reads the existing run and does not start another execution.

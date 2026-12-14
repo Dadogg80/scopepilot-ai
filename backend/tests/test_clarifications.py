@@ -107,18 +107,20 @@ def test_partial_complete_and_changed_answers_preserve_history_and_do_not_invent
     assert partial[0]["status"] == "open"
     assert partial[0]["answers"][0]["complete"] is False
     assert report["progress"]["stalled"] is True
+    partial, _ = revision(partial, [question()], number=3)
+    assert partial[0]["status"] == "open"
     complete, report = revision(partial, answers=[{"clarification_id": issue, "answer": "North",
-                                                    "complete": True}], number=3)
+                                                    "complete": True}], number=4)
     assert complete[0]["status"] == "reopened"
     assert [a["text"] for a in complete[0]["answers"]] == ["Possibly north", "North"]
     assert complete[0]["answers"][1]["changed"] is True
     assert report["progress"]["meaningful_progress"] is False
     confirmed, confirmation_report = revision(complete, answers=[{"clarification_id": issue, "answer": "North",
-                                                                  "complete": True}], number=4)
+                                                                  "complete": True}], number=5)
     assert confirmed[0]["status"] == "answered"
     assert confirmation_report["progress"]["newly_answered_ids"] == [issue]
     changed, report = revision(confirmed, answers=[{"clarification_id": issue, "answer": "South",
-                                                     "complete": True}], number=5)
+                                                     "complete": True}], number=6)
     assert changed[0]["answers"][:3] == confirmed[0]["answers"]
     assert changed[0]["answers"][-1]["changed"] is True
     assert changed[0]["status"] == "reopened"
@@ -321,37 +323,78 @@ def test_record_fields_sources_and_events_have_revision_provenance():
     assert answer[0]["events"][-1]["agent"] == "Customer"
 
 
-def test_answered_reemission_reopens_with_latest_agent_and_source():
-    first, _ = revision(questions=[question()])
+def test_identical_reemission_does_not_reopen_a_complete_answer():
+    first, _ = revision(questions=[question(origin="meeting", source_quote="Customer confirmed North.")])
     issue = first[0]["id"]
     answered, _ = revision(first, answers=[{"clarification_id": issue, "answer": "North", "complete": True}], number=2)
-    repeated, report = revision(answered, [question(origin="meeting", id="OQ-44")], number=3)
-    assert repeated[0]["status"] == "reopened"
+    repeated, report = revision(
+        answered,
+        [question(origin="meeting", id="OQ-44", source_quote="Customer confirmed North.")],
+        number=3,
+    )
+    assert repeated[0]["status"] == "answered"
     assert repeated[0]["customer_answer"] == "North"
-    assert "Meeting Intelligence" in repeated[0]["reopening_justification"]
-    assert "OQ-44" in repeated[0]["reopening_justification"]
-    reopening = repeated[0]["events"][-2]
-    assert (reopening["agent"], reopening["run_id"], reopening["revision"]) == ("Meeting Intelligence", "run-3", 3)
+    assert not any(event["kind"] == "reopened" for event in repeated[0]["events"])
+    assert repeated[0]["events"][-1]["kind"] == "repeated"
+    assert (repeated[0]["sources"][-1]["agent"], repeated[0]["sources"][-1]["run_id"],
+            repeated[0]["sources"][-1]["revision"]) == ("Meeting Intelligence", "run-3", 3)
     assert report["counts"]["repeated"] == 1
+
+
+def test_identical_answered_questions_converge_across_revisions():
+    records, _ = revision(questions=[question(origin="meeting", source_quote="Customer confirmed North.")])
+    issue = records[0]["id"]
+    records, _ = revision(
+        records,
+        answers=[{"clarification_id": issue, "answer": "North", "complete": True}],
+        number=2,
+    )
+    records = c.transition(records, issue, "resolved", reason="Customer confirmed North.",
+                           at=AT, run_id="run-2", revision=2, actor="System")
+
+    for number in range(3, 7):
+        records, report = revision(
+            records,
+            [question(origin="meeting", id=f"OQ-{number}", source_quote="Customer confirmed North.")],
+            number=number,
+        )
+        assert records[0]["status"] == "resolved"
+        assert records[0]["id"] == issue
+        assert report["counts"]["repeated"] == 1
+        assert records[0]["events"][-1]["kind"] == "repeated"
 
 
 def test_resolved_reemission_needs_new_evidence_or_changed_assessment():
     original, _ = revision(questions=[question(origin="meeting", source_quote="Original evidence"),
                                        question(blocking=False)])
     issue = original[0]["id"]
-    resolved, _ = revision(original, number=2, resolutions={issue: "Confirmed"})
+    answered, _ = revision(original, answers=[
+        {"clarification_id": issue, "answer": "North", "complete": True},
+    ], number=2)
+    resolved, _ = revision(answered, number=3, resolutions={issue: "Confirmed"})
     assert resolved[0]["resolved_at"] == "2026-12-14T10:00:00Z"
     assert resolved[0]["resolution_reason"] == "Confirmed"
     same, _ = revision(resolved, [question(origin="meeting", id="OQ-99", source_quote="  ORIGINAL evidence  "),
-                                  question(id="OQ-100", blocking=False, source_item_ids=["NEW-TRANSIENT"])], number=3)
+                                  question(id="OQ-100", blocking=False, source_item_ids=["NEW-TRANSIENT"])], number=4)
     assert same[0]["status"] == "resolved"
     assert same[0]["evidence"] == ["Original evidence"]
-    with_evidence, _ = revision(same, [question(origin="meeting", source_quote="New concrete evidence")], number=4)
+    with_evidence, _ = revision(
+        same,
+        [question(origin="meeting", source_quote="The deployment region is now South, not North.")],
+        number=5,
+    )
     assert with_evidence[0]["status"] == "reopened"
-    assert with_evidence[0]["evidence"] == ["Original evidence", "New concrete evidence"]
+    assert with_evidence[0]["evidence"] == [
+        "Original evidence",
+        "The deployment region is now South, not North.",
+    ]
     assert with_evidence[0]["resolution_reason"] == "Confirmed"
     assert "new source evidence" in with_evidence[0]["reopening_justification"]
-    with_changed_blocking, _ = revision(same, [question(blocking=True)], number=4)
+    assert "owner review is required" in with_evidence[0]["reopening_justification"]
+    assert with_evidence[0]["events"][-2]["reason"] == with_evidence[0]["reopening_justification"]
+    assert with_evidence[0]["sources"][-1]["source_quote"] == "The deployment region is now South, not North."
+    assert with_evidence[0]["answers"][0]["text"] == "North"
+    with_changed_blocking, _ = revision(same, [question(blocking=True)], number=5)
     assert with_changed_blocking[0]["status"] == "reopened"
     assert with_changed_blocking[0]["priority"] == "blocking"
     assert "changed blocking assessment" in with_changed_blocking[0]["reopening_justification"]

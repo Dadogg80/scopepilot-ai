@@ -68,8 +68,9 @@ Priority is a proposed ordering for owner review: P0 is a production-acceptance 
 | BL-13 | Task 04D | P1 | Pending owner approval | Decide IndexedDB privacy, retention and automatic expiry; the proposed seven-day retention policy remains unapproved until the owner records a decision. |
 | BL-14 | Task 04D | P1 | Pending | Define durable recording-consent confirmation and evidence requirements; distinguish owner capture confirmation from individual participant consent. |
 | BL-15 | Task 05 | P1 | Pending | With owner authorization, synchronize approved Foundry agent instruction/schema changes and run synthetic evaluations; preserve runtime models and approval safeguards. |
-| BL-16 | Task 05 | P1 | Pending | Validate clarification convergence, deduplication and agent-output reuse across deterministic multi-round scenarios; new material risks remain visible and stale outputs are invalidated. |
+| BL-16 | Tasks 05/07 | P0 | In review | Complete owner-confirmed answers converge across repeated questions without losing history or provenance; partial answers and genuinely new material risks remain visible, and unaffected agent outputs are reused. The local Foundry instruction updates are not deployed. |
 | BL-17 | Task 06 | P0 | Pending | Complete integrated QA, security review and production acceptance; all release gates pass and the owner explicitly accepts outstanding limitations. |
+| BL-18 | Task 07 | P0 | In review | Proposal validation permits customer-facing financial functionality only when grounded in requirements while continuing to block confidential values and internal disclosures. |
 
 ## MVP plan (12 December 2026, takes precedence over the milestones)
 
