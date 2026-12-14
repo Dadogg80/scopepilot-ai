@@ -1,5 +1,9 @@
 # Changelog V3 → V4
 
+## Segmented meeting transcription (14 December)
+
+- Recordings and supported audio uploads are decoded in the browser and sent sequentially as independent WAV files of up to 90 seconds (about 2.88 MB each), below the hosted proxy's request limit. The local recording stays available for retry. A failed attempt does not append a partial transcript; retry restarts the recording. Segment timestamps are relative to the original recording; speaker labels are not matched across requests and must be reviewed. Explicitly silent segments are skipped. No backend or storage migration is required.
+
 ## Task 06A — Backend production deployment (14 December 2026)
 
 Source commit `9040536ad066f60ea589a50baadcfb37c9737961` matched local `HEAD`, `origin/main`, and GitHub `main`; Tasks 04 and 05 were included. The backend suite passed (237 passed, 1 deselected). Built and pushed Linux/AMD64 image `scopepilotacr.azurecr.io/scopepilot-api:git-9040536ad066f60ea589a50baadcfb37c9737961` to the existing ACR (digest `sha256:4d939f8f3ff1f5a907b8b1eb1985800df555b5c75195a5e308dd9af0a78c626c`) and deployed ACA revision `ca-scopepilot-api--0000007`, Healthy with 100% traffic.
