@@ -1,7 +1,30 @@
 import Link from "next/link";
 import { Chip } from "@/components/ui";
-import { attention, funnel, marginHealth } from "@/lib/dashboard";
+import { attention, currentProposals, funnel, marginHealth, proposalStatus } from "@/lib/dashboard";
 import type { RunSummary } from "@/lib/api";
+
+/** A failed new run must not hide documents already produced for the project. */
+export function ProjectDocumentLinks({ runs }: { runs: RunSummary[] }) {
+  const proposal = currentProposals(runs)[0];
+  const contract = runs.find((run) => run.has_contract_draft && proposalStatus(run) === "approved");
+  if (!proposal && !contract) return null;
+  const label = proposal && proposalStatus(proposal) === "awaiting_approval" ? "Review proposal" : "Open proposal";
+  const version = (run: RunSummary) => run.proposal_version ? ` v${run.proposal_version}` : "";
+  return (
+    <div role="group" aria-label="Project documents" className="mt-4 flex flex-wrap gap-3">
+      {proposal && (
+        <Link href={`/runs/${proposal.id}/review`} className="inline-flex min-h-11 items-center rounded-lg border border-line px-3 text-sm font-semibold">
+          {`${label}${version(proposal)}`}
+        </Link>
+      )}
+      {contract && (
+        <Link href={`/runs/${contract.id}/contract`} className="inline-flex min-h-11 items-center rounded-lg border border-line px-3 text-sm font-semibold">
+          {`Open contract draft${version(contract)}`}
+        </Link>
+      )}
+    </div>
+  );
+}
 
 /** What needs the owner now, as links straight to the right page. */
 export function AttentionQueue({ runs }: { runs: RunSummary[] }) {
