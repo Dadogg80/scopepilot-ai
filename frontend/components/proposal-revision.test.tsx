@@ -36,3 +36,20 @@ test("a scope change is discussed but cannot use the wording save flow", async (
   expect(screen.queryByRole("button", { name: "Build checklist from approved proposal" })).toBeNull();
   expect(api).toHaveBeenCalledTimes(1);
 });
+
+test("scope addition starts re-estimation only after explicit confirmation", async () => {
+  const openScopeRun = vi.fn();
+  vi.mocked(api).mockResolvedValueOnce({
+    preview_id: "preview", base_version: "1", requirement: { id: "FR-2", text: "Export a monthly CSV." },
+  }).mockResolvedValueOnce({ run_id: "revision" });
+  render(<ProposalRevision id="old" approved openRevision={vi.fn()} openScopeRun={openScopeRun} />);
+  fireEvent.click(screen.getByText("Add a requirement and re-estimate"));
+  fireEvent.change(screen.getByLabelText("New functional requirement"), { target: { value: "Export a monthly CSV." } });
+  fireEvent.click(screen.getByRole("button", { name: "Preview scope change" }));
+  const confirmation = await screen.findByRole("button", { name: "Confirm scope change and re-estimate" });
+  expect(openScopeRun).not.toHaveBeenCalled();
+  expect(api).toHaveBeenCalledTimes(1);
+  fireEvent.click(confirmation);
+  await waitFor(() => expect(openScopeRun).toHaveBeenCalledWith("revision"));
+  expect(api).toHaveBeenLastCalledWith("/runs/old/scope-revision", expect.objectContaining({ method: "POST" }));
+});

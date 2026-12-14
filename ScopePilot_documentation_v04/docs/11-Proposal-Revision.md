@@ -8,9 +8,13 @@ Use **Preview wording changes** for the supported product-name corrections. The 
 
 On an approved, unchanged proposal, **Build checklist from approved proposal** turns the deliverables into implementation checklist items referencing their scope row and version. The checklist is a starting point for review, not a commitment or automatic issue creation. It can be read on screen or exported. Approval is never an instruction to deploy code.
 
-## Next slice: confirmed scope changes
+## Confirmed scope addition
 
-The discussion identifies scope, timeline, price, privacy or commercial terms that need reassessment; it does not add them as direct text changes. The owner reviews them in the scope clarification flow. The next slice should capture a separately confirmed change set with requirement IDs, preserve the original transcript and approved baseline, and give it to Scope & Requirements. It should rerun only affected downstream stages, show changes in scope/time/price, and request new approval. Scope can never be silently reclassified as a wording change to bypass re-estimation.
+From an approved offer, use **Add a requirement and re-estimate**. Review the exact functional requirement, assigned ID, and base version. Accepting the preview starts a new, separate run. No discussion message executes changes by itself. Additions only are supported; replacements, deletions and commercial-only changes remain out of scope for this flow.
+
+The run keeps the original transcript and approved document intact. It reuses the saved meeting output from that approved baseline, requires the existing Scope agent to preserve all requirement IDs and texts and include the confirmed addition exactly, and re-estimates against the resulting scope. Missing meeting provenance, a stale base, or missing coverage fails closed. Downstream caching only reuses outputs with matching input fingerprints. Repeating the confirmation cannot start a duplicate run. There is no silent fallback to restart Meeting.
+
+The run compares estimated effort, price and delivery with the approved baseline. Missing figures remain unavailable. The checked proposal includes the confirmed deliverable and requires a new approval. The checklist on that version traces the confirmed deliverable to its requirement ID. No automatic issue creation, deployment, contract signing, or email is performed.
 
 ## Acceptance checks
 

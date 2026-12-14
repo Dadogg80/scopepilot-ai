@@ -86,7 +86,7 @@ export default function Review() {
             <h1>Review proposal, version {proposal.version}</h1><Chip status={proposal.status} />
             {canDecide && <a href="#decision" className="ml-auto underline xl:hidden">Go to your decision</a>}
           </div>
-          {(proposal.approved || canDecide) && <ProposalRevision key={id} id={id} approved={proposal.approved} openRevision={(runId) => router.push(`/runs/${runId}/review`)} />}
+          {(proposal.approved || canDecide) && <ProposalRevision key={id} id={id} approved={proposal.approved} openRevision={(runId) => router.push(`/runs/${runId}/review`)} openScopeRun={(runId) => router.push(`/runs/${runId}`)} />}
           <div className="grid items-start gap-8 xl:grid-cols-[minmax(0,1fr)_22rem]">
             <div className="min-w-0 space-y-8">
               {(pricing || findings.length > 0 || questions.length > 0) && (

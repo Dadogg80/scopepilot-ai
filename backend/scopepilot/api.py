@@ -412,6 +412,7 @@ def _execute(state: dict, transcript: str, audio: Path | None, options: dict, li
         submitted_answers = options.pop("clarification_answers", [])
         reopenings = options.pop("clarification_reopenings", [])
         deferrals = options.pop("clarification_deferrals", [])
+        scope_change = options.pop("scope_change", None)
         parent_run_id = state.get("parent_run_id")
         parent_state = _load(parent_run_id) if parent_run_id else None
         prior_records = _clarifications_for_state(parent_state) if parent_state else []
@@ -486,6 +487,20 @@ def _execute(state: dict, transcript: str, audio: Path | None, options: dict, li
                 submitted_answers,
             )
             previous_result = (parent_state or {}).get("result") or {}
+            if scope_change:
+                baseline = _load(scope_change["base_run_id"])
+                saved = baseline["result"]
+                revision_context.update(
+                    owner_confirmed_addition=scope_change["requirement"],
+                    confirmed_requirements=[
+                        row for field in ("functional_requirements", "non_functional_requirements")
+                        for row in saved["scope_requirements"].get(field, [])
+                    ],
+                )
+                options["baseline_meeting"] = {
+                    "output": saved["meeting_intelligence"],
+                    "fingerprint": saved["agent_input_fingerprints"]["meeting_intelligence"],
+                }
             result = run_chain(
                 transcript,
                 run_id=state["id"],
@@ -554,6 +569,21 @@ def _execute(state: dict, transcript: str, audio: Path | None, options: dict, li
             current.set_attribute("clarification.stalled", clarification_progress["stalled"])
         if issues := _proposal_transcript_issues(result, state["input"].get("transcript", transcript)):
             result["blocking_issues"] = issues
+        if scope_change:
+            def comparison(output: dict) -> dict:
+                totals = output.get("estimation", {}).get("totals", {})
+                pricing = output.get("financial", {}).get("pricing", {})
+                timeline = (output.get("resource_plan") or {}).get("timeline") or {}
+                hours = [totals.get(key) for key in ("new_build_hours", "reuse_hours")]
+                return {
+                    "hours": sum(hours) if all(isinstance(h, (int, float)) for h in hours) else None,
+                    "price": pricing.get("total_price"), "currency": pricing.get("currency"),
+                    "delivery": timeline.get("end_date"),
+                }
+            result["scope_revision"] = {
+                "base_run_id": scope_change["base_run_id"], "requirement": scope_change["requirement"],
+                "before": comparison(saved), "after": comparison(result),
+            }
         state["result"] = result
         state["clarifications"] = records
         state["clarification_progress"] = clarification_progress
@@ -793,6 +823,16 @@ def _queue_new(
     lineage_id = options.pop("lineage_id", None) or run_id
     parent_run_id = options.pop("parent_run_id", None)
     lineage_lock_fd = _acquire_lineage(lineage_id)
+    if change := options.get("scope_change"):
+        if parent_run_id == change["base_run_id"]:
+            try:
+                latest = _lineage_states(lineage_id)[-1]
+                current, _ = _scope_change_basis(_load(parent_run_id), change["requirement"]["text"])
+                if latest["id"] != parent_run_id or current != change:
+                    raise HTTPException(409, "The approved baseline changed. Review the latest version.")
+            except Exception:
+                _release_file_lock(lineage_lock_fd)
+                raise
     state = None
     try:
         sequences = []
@@ -915,6 +955,8 @@ def retry(
         if not record or record["status"] not in ("open", "answered", "reopened"):
             raise HTTPException(409, "Only an open, answered, or reopened clarification can be deferred")
     if body and body.transcript is not None:
+        if given.get("scope_change"):
+            raise HTTPException(409, "The original transcript is fixed for this scope revision.")
         transcript = body.transcript.strip()
         allowed = state["status"] not in ("queued", "running")
     elif submitted_answers or reopenings or deferrals:
@@ -925,6 +967,7 @@ def retry(
         raise HTTPException(409, "A finished run needs a transcript change, customer answer, or documented reopening.")
     given.pop("clarification_answers", None)
     given.pop("clarification_reopenings", None)
+    given.pop("clarification_deferrals", None)
     if submitted_answers:
         given["clarification_answers"] = submitted_answers
     if reopenings:
@@ -1097,6 +1140,67 @@ def proposal_discussion(run_id: str, body: ProposalDiscussion) -> dict:
     return {"reply": reply, "impact": impact}
 
 
+class ScopeAddition(BaseModel):
+    requirement: str = Field(min_length=1, max_length=1200)
+
+
+class ScopeConfirmation(ScopeAddition):
+    preview_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+def _scope_change_basis(source: dict, text: str) -> tuple[dict, dict]:
+    request = _revision_request(source["id"])
+    store = RUNS / "approvals"
+    if request["status"] != "approved" or not approvals.is_approval_valid(store, source["id"]):
+        raise HTTPException(409, "An unchanged approved proposal is required.")
+    visibility = _visibility_path(source["id"])
+    if visibility.exists() and visibility.read_text() != "active":
+        raise HTTPException(409, "Only active proposals can be revised.")
+    result = source.get("result") or {}
+    scope = result.get("scope_requirements") or {}
+    if not (source["input"].get("transcript") and result.get("meeting_intelligence")
+            and result.get("agent_input_fingerprints", {}).get("meeting_intelligence") and scope):
+        raise HTTPException(409, "This proposal has no verified meeting checkpoint. No agents were started.")
+    text = text.strip()
+    if not text:
+        raise HTTPException(422, "Enter one new functional requirement.")
+    existing = [row for field in ("functional_requirements", "non_functional_requirements")
+                for row in scope.get(field, [])]
+    if any(row["text"].strip().casefold() == text.casefold() for row in existing):
+        raise HTTPException(422, "This requirement is already in the approved scope.")
+    ids = {row["id"] for row in existing}
+    number = next(i for i in range(1, len(ids) + 2) if f"FR-{i}" not in ids)
+    requirement = {"id": f"FR-{number}", "text": text}
+    basis = [source["id"], request["document_sha256"], requirement]
+    digest = hashlib.sha256(json.dumps(basis, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
+    return (
+        {"base_run_id": source["id"], "requirement": requirement, "preview_id": digest},
+        {"preview_id": digest, "requirement": requirement, "base_version": request["version"]},
+    )
+
+
+@app.post("/runs/{run_id}/scope-revision-preview")
+def preview_scope_revision(run_id: str, body: ScopeAddition) -> dict:
+    _, preview = _scope_change_basis(_load(run_id), body.requirement)
+    return preview
+
+
+@app.post("/runs/{run_id}/scope-revision", status_code=202)
+def confirm_scope_revision(run_id: str, body: ScopeConfirmation, background: BackgroundTasks) -> dict:
+    source = _load(run_id)
+    change, _ = _scope_change_basis(source, body.requirement)
+    if change["preview_id"] != body.preview_id:
+        raise HTTPException(409, "The change no longer matches the preview. Review it again.")
+    original = source["input"]
+    given = {key: original[key] for key in ("market", "customer_name", "project_name")}
+    given.update(
+        start_date=date.fromisoformat(original["start_date"]) if original.get("start_date") else None,
+        lineage_id=source.get("lineage_id") or source["id"], parent_run_id=source["id"], scope_change=change,
+    )
+    return _queue(background, original["transcript"], None, given,
+                  idempotency_key_hash=body.preview_id, submission_fingerprint=body.preview_id)
+
+
 class EditorialPreview(BaseModel):
     terms: list[Literal["Resent", "Postgres SQL"]] = Field(min_length=1, max_length=2)
 
@@ -1178,7 +1282,7 @@ def get_implementation_checklist(run_id: str) -> dict:
     request = _request(run_id)
     if request["status"] != "approved" or not approvals.is_approval_valid(RUNS / "approvals", request["id"]):
         raise HTTPException(409, "An unchanged, approved proposal is required to create an implementation checklist.")
-    return implementation_checklist(request)
+    return implementation_checklist(request, (_load(run_id).get("result") or {}).get("confirmed_scope_deliverable"))
 
 
 class RunVisibility(BaseModel):

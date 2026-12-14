@@ -37,7 +37,9 @@ export type Pricing = {
   currency: string; margin_percent: string; status: string;
 };
 
+export type ScopeMetrics = { hours: number | null; price: string | null; currency: string | null; delivery: string | null };
 export type Result = {
+  scope_revision?: { base_run_id: string; requirement: Item; before: ScopeMetrics; after: ScopeMetrics };
   blocking_reasons?: string[];
   /** Optional structured contract; legacy runs may only include blocking_reasons. */
   blocking_issues?: BlockingIssue[];
