@@ -5,8 +5,8 @@ import { useEffect, useState } from "react";
 import { Kpi } from "@/components/charts";
 import { AttentionQueue, Funnel, MarginHealth } from "@/components/dashboard";
 import { Chip, ErrorNote } from "@/components/ui";
-import { api, type RunSummary } from "@/lib/api";
-import { amounts, currentProposals, currentRuns, proposalStatus } from "@/lib/dashboard";
+import { api, json, type RunVisibility, type RunSummary } from "@/lib/api";
+import { amounts, currentProposals, currentRuns, projectRuns, proposalStatus } from "@/lib/dashboard";
 import { money, shortDate } from "@/lib/format";
 
 const FILTERS = [["all", "All"], ["awaiting_approval", "Waiting"], ["approved", "Approved"], ["needs_revision", "Revision"], ["blocked", "Blocked"], ["failed", "Failed"]] as const;
@@ -22,14 +22,31 @@ export default function Dashboard() {
     api<RunSummary[]>("/runs").then(setRuns, (problem: Error) => setError(problem.message));
   }, []);
 
-  const all = runs ?? [];
+  const [folder, setFolder] = useState<RunVisibility>("active");
+  const [saving, setSaving] = useState<string | null>(null);
+
+  async function move(run: RunSummary, visibility: RunVisibility) {
+    setSaving(run.id);
+    setError("");
+    try {
+      await api(`/runs/${run.id}/visibility`, json({ visibility }));
+      setRuns((previous) => previous?.map((item) => item.id === run.id ? { ...item, visibility } : item) ?? null);
+    } catch (problem) {
+      setError(problem instanceof Error ? problem.message : "Could not move run.");
+    } finally {
+      setSaving(null);
+    }
+  }
+
+  const all = (runs ?? []).filter((run) => (run.visibility ?? "active") === "active");
+  const groups = projectRuns((runs ?? []).filter((run) => (run.visibility ?? "active") === folder));
   const latestRuns = currentRuns(all);
   const proposals = currentProposals(all);
   const waiting = proposals.filter((r) => proposalStatus(r) === "awaiting_approval");
   const approved = proposals.filter((r) => proposalStatus(r) === "approved");
   const open = [...waiting, ...approved];
   const margins = proposals.filter((r) => r.margin_percent).map((r) => Number(r.margin_percent));
-  const shown = latestRuns.filter((r) => (filter === "all" || r.status === filter) &&
+  const shown = groups.filter(([r]) => (filter === "all" || r.status === filter) &&
     `${r.customer_name} ${r.project_name}`.toLowerCase().includes(query.toLowerCase()));
 
   return (
@@ -76,21 +93,25 @@ export default function Dashboard() {
         </div>
       )}
 
-      {!!all.length && (
+      {!!runs?.length && (
         <section aria-labelledby="all-runs" className="space-y-4">
           <div className="flex flex-wrap items-center gap-2">
-            <h2 id="all-runs" className="mr-2">Current work <span className="help">({shown.length})</span></h2>
+            <h2 id="all-runs" className="mr-2">Projects <span className="help">({shown.length})</span></h2>
+            <select aria-label="Run folder" value={folder} onChange={(event) => { setFolder(event.target.value as RunVisibility); setFilter("all"); }}>
+              <option value="active">Active</option><option value="archived">Archive</option><option value="trash">Trash</option>
+            </select>
             <input type="search" aria-label="Search runs" placeholder="Search customer or project" value={query} onChange={(e) => setQuery(e.target.value)} className="mr-auto w-full max-w-xs" />
             <div role="group" aria-label="Filter by status" className="flex flex-wrap gap-2">
               {FILTERS.map(([id, label]) => {
-                const count = id === "all" ? latestRuns.length : latestRuns.filter((r) => r.status === id).length;
+                const count = id === "all" ? groups.length : groups.filter(([r]) => r.status === id).length;
                 if (id !== "all" && !count && filter !== id) return null;
                 return <button key={id} type="button" aria-pressed={filter === id} className={filter === id ? "" : "secondary"} onClick={() => setFilter(id)}>{label} <span className="tabular-nums opacity-70">{count}</span></button>;
               })}
             </div>
           </div>
           <ul className="grid gap-4 md:grid-cols-2">
-            {shown.map((run) => {
+            {shown.map((group) => {
+              const run = group[0];
               const stopped = run.status === "blocked" || run.status === "failed";
               const status = run.status;
               return (
@@ -108,6 +129,19 @@ export default function Dashboard() {
                     <Link href={`/runs/${run.id}/history`} className="mt-3 inline-block text-sm font-semibold text-accent underline underline-offset-2">
                       View version history<span className="sr-only"> for {run.customer_name || run.id}</span>
                     </Link>
+                    <details className="mt-3">
+                      <summary className="cursor-pointer">Manage runs ({group.length})</summary>
+                      <ul className="mt-2 space-y-3">
+                        {group.map((item) => (
+                          <li key={item.id} className="flex flex-wrap items-center gap-2">
+                            <Link href={`/runs/${item.id}`} className="mr-auto underline">{shortDate(item.created_at)} · {item.id.slice(0, 8)} · {item.status}</Link>
+                            {folder !== "active" && <button disabled={!!saving} onClick={() => move(item, "active")}>Restore</button>}
+                            {folder === "active" && <button disabled={!!saving} onClick={() => move(item, "archived")}>Archive</button>}
+                            {folder !== "trash" && <button disabled={!!saving} onClick={() => move(item, "trash")}>Move to trash</button>}
+                          </li>
+                        ))}
+                      </ul>
+                    </details>
                   </article>
                 </li>
               );

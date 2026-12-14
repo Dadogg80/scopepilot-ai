@@ -770,3 +770,14 @@ def test_deep_diagnostics_refuses_overlap_and_too_frequent_runs(client, monkeypa
     limited = client.post("/diagnostics/deep")
     assert limited.status_code == 429 and limited.headers["Retry-After"] == "42"
     assert "secret" not in limited.text
+
+
+def test_visibility_changes_preserve_run_and_proposal(client):
+    run_id = start(client).json()["run_id"]
+    proposal = client.get(f"/runs/{run_id}/proposal").json()
+    assert client.get("/runs").json()[0]["visibility"] == "active"
+    for folder in ("archived", "trash", "active"):
+        response = client.post(f"/runs/{run_id}/visibility", json={"visibility": folder})
+        assert response.status_code == 200
+        assert client.get("/runs").json()[0]["visibility"] == folder
+        assert client.get(f"/runs/{run_id}/proposal").json() == proposal
