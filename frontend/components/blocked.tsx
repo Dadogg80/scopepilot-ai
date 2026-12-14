@@ -160,6 +160,7 @@ export function BlockedPanel({ run, onRetry }: { run: Run; onRetry: (transcript?
 
   const hasLocatedIssues = occurrences.length > 0;
   const hasInternalError = Boolean(run.error);
+  const missingEstimateCoverage = run.error === "Estimation repair left in-scope requirements without a work item.";
   const hasCatalogError = run.error === "Estimation referenced a component outside the approved catalog.";
 
   return (
@@ -169,7 +170,9 @@ export function BlockedPanel({ run, onRetry }: { run: Run; onRetry: (transcript?
         <ErrorNote>
           {hasCatalogError
             ? "Estimation could not match a reusable component to the approved catalog. No plan or price was produced. Your transcript is unchanged. Retry, or ask the project owner to review the component catalog if it happens again."
-            : "An internal processing error prevented this run from completing. The original transcript has not been changed. Try again, and contact support if the problem continues."}
+            : missingEstimateCoverage
+              ? "The corrected estimate still does not cover all required work. No plan or price was produced. Review the scope and component mapping before retrying. Your transcript is unchanged."
+              : "An internal processing error prevented this run from completing. The original transcript has not been changed. Try again, and contact support if the problem continues."}
         </ErrorNote>
       )}
       {!!groups.length && (

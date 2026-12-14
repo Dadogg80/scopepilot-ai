@@ -22,7 +22,7 @@ from .guards import (
     normalise_plan,
 )
 from .plan_checks import check_plan
-from .sizing import UnknownComponentError, size_estimate
+from .sizing import EstimateCoverageError, UnknownComponentError, size_estimate
 from .proposal import AGENT_FIELDS, build_dto, check_draft
 from .pricing_tool import price_estimate
 
@@ -98,6 +98,56 @@ def _cached_agent(
         return copy.deepcopy(cached)
     executed.append(agent_name)
     return call_agent(agent_name, agent_input)
+
+
+_COUNT_LISTS = ("ui_view_groups", "backend_capabilities", "reuse_items")
+
+
+def _count_requirements(counts: dict) -> set[str]:
+    """Collect references only from fields that deterministic sizing understands."""
+    return {
+        requirement
+        for item in (
+            counts.get("backend_core", {}),
+            *(item for section in _COUNT_LISTS for item in counts.get(section, [])),
+        )
+        for requirement in item.get("requirement_ids", [])
+    }
+
+
+def _restore_unaffected_work(
+    prior: dict, repaired: dict, estimate: dict, missing: set[str], catalog_ids: set[str],
+) -> dict:
+    """Restore only disjoint, grounded rows; never convert an unknown reuse into hours."""
+    restored = copy.deepcopy(repaired)
+    covered = {ref for task in estimate["tasks"] for ref in task["requirement_ids"]}
+    for section, grouping in (
+        ("ui_view_groups", "user_group"),
+        ("backend_capabilities", "kind"),
+        ("reuse_items", "component_id"),
+    ):
+        existing = restored.setdefault(section, [])
+        for item in prior.get(section, []):
+            refs = set(item.get("requirement_ids", []))
+            key = item.get(grouping)
+            if not refs or not refs.issubset(missing - covered) or not key:
+                continue
+            if section == "reuse_items" and key not in catalog_ids:
+                continue
+            if any(row.get("id") == item.get("id") or row.get(grouping) == key for row in existing):
+                continue
+            existing.append(copy.deepcopy(item))
+            covered.update(refs)
+    core = prior.get("backend_core", {})
+    core_refs = set(core.get("requirement_ids", []))
+    if (
+        core_refs
+        and core_refs.issubset(missing - covered)
+        and not restored.get("backend_core", {}).get("entity_count")
+        and core.get("entity_count")
+    ):
+        restored["backend_core"] = copy.deepcopy(core)
+    return restored
 
 
 def _run_steps(
@@ -206,31 +256,47 @@ def _run_steps(
     try:
         counts, notes, estimate = sized(counts)
     except UnknownComponentError:
-        # Restart only Estimation once. Validate the corrected counts with the
-        # same catalog; a second invalid estimate must never reach planning.
+        prior = counts
+        prior_refs = _count_requirements(prior)
+        scoped_requirements = {
+            item["id"]: item["text"]
+            for section in ("functional_requirements", "non_functional_requirements")
+            for item in scope.get(section, [])
+            if isinstance(item.get("id"), str) and item.get("text")
+        }
+        required = prior_refs & scoped_requirements.keys() if scoped_requirements else prior_refs
+        catalog_ids = {item["id"] for item in library}
         executed.append(estimation_agent)
         corrected = call_agent(estimation_agent, {
             **estimation_input,
-            "previous_estimation_counts": counts,
+            "previous_estimation_counts": prior,
+            "required_scope_coverage": [
+                {"id": ref, "text": scoped_requirements.get(ref)} for ref in sorted(required)
+            ],
             "correction": (
-                "Correct the invalid reuse entries. Every reuse_items component_id must exactly "
-                "match an id in component_library and represent actual reusable functionality. "
-                "Where no catalog component applies, count the work as new build from the architecture. "
-                "Preserve covered requirements; do not drop or price work, and return the complete counts object."
+                "Correct the invalid reuse entries. Use only exact catalog IDs. Preserve every ID "
+                "in required_scope_coverage in a sized work item. Never count a requirement absent "
+                "from the supplied scope coverage and architecture. If no catalog component applies, "
+                "count new work only where the scope and architecture describe it. "
+                "Do not drop covered work or invent hours. Return the complete counts object."
             ),
         })
-        counts_before_repair = counts
         counts, notes, estimate = sized(corrected)
-        required = {
-            requirement
-            for section in ("ui_view_groups", "backend_capabilities", "reuse_items")
-            for item in counts_before_repair.get(section, [])
-            for requirement in item.get("requirement_ids", [])
-        }
-        required.update(counts_before_repair.get("backend_core", {}).get("requirement_ids", []))
-        covered = {requirement for task in estimate["tasks"] for requirement in task["requirement_ids"]}
-        if not required.issubset(covered):
-            raise UnknownComponentError()
+        with telemetry.span("estimate.repair.coverage") as coverage:
+            if scoped_requirements and _count_requirements(counts) - scoped_requirements.keys():
+                coverage.set_attribute("estimate.failure_reason", "ungrounded_repair_reference")
+                raise EstimateCoverageError()
+            covered = {requirement for task in estimate["tasks"] for requirement in task["requirement_ids"]}
+            if missing := required - covered:
+                preserved = _restore_unaffected_work(prior, counts, estimate, missing, catalog_ids)
+                if preserved != counts:
+                    counts, restored_notes, estimate = sized(preserved)
+                    notes += restored_notes
+                    covered = {requirement for task in estimate["tasks"] for requirement in task["requirement_ids"]}
+                if required - covered:
+                    coverage.set_attribute("estimate.failure_reason", "missing_scope_coverage")
+                    raise EstimateCoverageError()
+            coverage.set_attribute("estimate.required_scope_count", len(required))
         notes.append("Estimation was corrected once to use the approved component catalog.")
     result["guard_overrides"] = result["guard_overrides"] + notes
 

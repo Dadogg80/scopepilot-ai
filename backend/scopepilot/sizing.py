@@ -33,6 +33,13 @@ class UnknownComponentError(EstimateError):
         super().__init__("Estimation referenced a component outside the approved catalog.")
 
 
+class EstimateCoverageError(EstimateError):
+    """No price or plan may be based on an incomplete repaired estimate."""
+
+    def __init__(self):
+        super().__init__("Estimation repair left in-scope requirements without a work item.")
+
+
 def sum_tasks(tasks: list[dict]) -> tuple[list[dict], dict]:
     by_role = {role: {kind: 0 for kind in KINDS} for role in ROLES}
     for task in tasks:
