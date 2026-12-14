@@ -202,3 +202,14 @@ test("explains incomplete estimates without revealing internal requirement ident
   expect(screen.getByText(/corrected estimate still does not cover all required work/)).toBeTruthy();
   expect(screen.getByRole("textbox", { name: "Transcript" })).toHaveProperty("value", transcript);
 });
+
+test("offers rechecking only for an eligible saved draft and does not retry the chain", async () => {
+  const onRevalidate = vi.fn(async () => {});
+  const onRetry = vi.fn(async () => {});
+  const { rerender } = render(<BlockedPanel run={makeRun()} onRetry={onRetry} onRevalidate={onRevalidate} />);
+  expect(screen.queryByRole("button", { name: "Recheck saved proposal" })).toBeNull();
+  rerender(<BlockedPanel run={makeRun({ can_revalidate_proposal: true })} onRetry={onRetry} onRevalidate={onRevalidate} />);
+  fireEvent.click(screen.getByRole("button", { name: "Recheck saved proposal" }));
+  await waitFor(() => expect(onRevalidate).toHaveBeenCalledTimes(1));
+  expect(onRetry).not.toHaveBeenCalled();
+});

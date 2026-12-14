@@ -106,6 +106,8 @@ export type ClarificationProgress = {
 };
 
 export type Run = {
+  can_revalidate_proposal?: boolean;
+  proposal_rechecked_from?: string;
   id: string;
   status: string;
   customer_name?: string;
