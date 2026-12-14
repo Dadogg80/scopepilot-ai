@@ -134,16 +134,14 @@ def test_clarification_answers_keep_lineage_history_and_resolve_only_after_agent
         result["meeting_intelligence"] = {
             "requirements": [{"id": "REQ-1", "text": "Billing integration", "source_quote": "Synthetic source"}],
             "decisions": [],
-            "open_questions": []
-            if len(calls) > 1
-            else [{"id": "OQ-1", "text": "Which external systems are required?", "source_quote": "Synthetic source"}],
+            "open_questions": [
+                {"id": "OQ-1", "text": "Which external systems are required?", "source_quote": "Synthetic source"}
+            ],
         }
         result["scope_requirements"] = {
             "status": "ready",
             "assumptions": [],
-            "open_questions": []
-            if len(calls) > 1
-            else [{"id": "SOQ-1", "text": "What integrations are needed?", "blocking": True}],
+            "open_questions": [{"id": "SOQ-1", "text": "What integrations are needed?", "blocking": True}],
         }
         result["execution_metrics"] = {"executed": 2, "reused": 3}
         result["executed_agents"] = ["meeting-intelligence-agent", "scope-requirements-agent"]
@@ -171,7 +169,9 @@ def test_clarification_answers_keep_lineage_history_and_resolve_only_after_agent
     assert resolved["status"] == "resolved"
     assert resolved["customer_answer"] == "Billing system X"
     assert resolved["answer_history"][0]["answer"] == "Billing system X"
-    assert resolved["resolution_reason"]
+    assert "repeated question added no new evidence" in resolved["resolution_reason"]
+    assert resolved["events"][-1]["kind"] == "resolved"
+    assert resolved["sources"][-1]["run_id"] == child_id
     assert child["clarification_progress"]["meaningful_progress"] is True
     assert child["clarification_progress"]["resolved_questions"] == 1
     assert child["execution_metrics"] == {"executed": 2, "reused": 3}

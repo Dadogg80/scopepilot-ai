@@ -4,6 +4,11 @@
 
 - Customer-facing financial product terminology is accepted only when grounded in DTO requirements. Deterministic checks still block internal costs and rates, actual margins, confidential compensation, private effort, internal risk findings, unapproved amounts, dates and employee names; a permitted feature description cannot authorize a confidential value.
 - Transcript locations for proposal wording use Unicode-aware word boundaries and remain explicitly labeled as possible text matches, separate from the proposal validator's actual blocking reasons. The original transcript is unchanged.
+## Clarification lifecycle convergence (14 December 2026)
+
+- A complete owner-confirmed answer is not reopened by the same question and previously recorded evidence. An identical re-emission remains in source/event history; a complete answer resolves unless new quoted evidence or a changed blocking assessment requires owner review.
+- Partial answers remain open. Changed answers and evidence/assessment-driven reopenings retain their prior answers, explicit reasons, run/revision provenance and audit events. Both clarification agents receive structured revision context; their local instruction addenda prioritize confirmed answers without suppressing new material risks.
+- Foundry instruction updates are documented as local proposals only. No Foundry schema, active version, model, tools or deployed configuration was changed.
 
 ## Meeting readback and project navigation (14 December)
 

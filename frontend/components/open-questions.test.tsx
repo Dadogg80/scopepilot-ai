@@ -114,6 +114,27 @@ test("submits all non-empty answers in one revision without altering the transcr
   expect(run.transcript).toBe("Original meeting transcript");
 });
 
+test("editing an answer after confirmation clears explicit completeness", async () => {
+  const onRerun = vi.fn(async () => {});
+  render(<OpenQuestions run={makeRun()} onRerun={onRerun} />);
+
+  const answer = screen.getByLabelText("What is the approved budget?");
+  const complete = screen.getAllByLabelText(
+    "I confirm the customer has fully answered this question.",
+  )[0] as HTMLInputElement;
+  fireEvent.change(answer, { target: { value: "Approved budget confirmed" } });
+  fireEvent.click(complete);
+  expect(complete.checked).toBe(true);
+
+  fireEvent.change(answer, { target: { value: "Updated budget answer" } });
+  expect(complete.checked).toBe(false);
+  fireEvent.click(screen.getByRole("button", { name: "Submit 1 answer, 0 reopenings, and 0 deferrals and revise" }));
+
+  await waitFor(() => expect(onRerun).toHaveBeenCalledWith([
+    { clarification_id: "CL-BUDGET", answer: "Updated budget answer", complete: false },
+  ], [], []));
+});
+
 test("reopening a resolved clarification requires a reason and new evidence", async () => {
   const onRerun = vi.fn(async () => {});
   render(<OpenQuestions run={makeRun()} onRerun={onRerun} />);
