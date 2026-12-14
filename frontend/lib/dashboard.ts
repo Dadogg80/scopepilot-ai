@@ -13,13 +13,18 @@ function createdAtOrder(a: RunSummary, b: RunSummary): number {
   return Date.parse(b.created_at) - Date.parse(a.created_at);
 }
 
+/** A stable display-only key; never use names to establish approval lineage. */
+export function projectDisplayKey(run: RunSummary): string {
+  const customer = run.customer_name.trim().toLowerCase();
+  const project = run.project_name.trim().toLowerCase();
+  return customer && project ? JSON.stringify([customer, project]) : run.lineage_id || run.id;
+}
+
 /** Group independently started runs for display without changing their approval lineage. */
 export function projectRuns(runs: RunSummary[]): RunSummary[][] {
   const groups = new Map<string, RunSummary[]>();
   for (const run of [...runs].sort(createdAtOrder)) {
-    const customer = run.customer_name.trim().toLowerCase();
-    const project = run.project_name.trim().toLowerCase();
-    const key = customer && project ? JSON.stringify([customer, project]) : run.lineage_id || run.id;
+    const key = projectDisplayKey(run);
     const group = groups.get(key);
     if (group) group.push(run);
     else groups.set(key, [run]);

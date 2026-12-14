@@ -60,8 +60,8 @@ function response(body: unknown, ok = true): Response {
   return { ok, status: ok ? 200 : 503, json: async () => body } as Response;
 }
 
-async function submitSavedDraft() {
-  vi.mocked(storage.listDrafts).mockResolvedValue([savedDraft]);
+async function submitSavedDraft(draft = savedDraft) {
+  vi.mocked(storage.listDrafts).mockResolvedValue([draft]);
   let resolveReadback!: (value: Response) => void;
   const readback = new Promise<Response>((resolve) => { resolveReadback = resolve; });
   const fetchMock = vi.fn((input: RequestInfo | URL, init?: RequestInit): Promise<Response> => {
@@ -80,7 +80,7 @@ async function submitSavedDraft() {
   expect(posts()).toHaveLength(1);
   const request = posts()[0][1]!;
   expect(new Headers(request.headers).get("Idempotency-Key")).toBe(savedDraft.id);
-  expect((request.body as FormData).get("transcript")).toBe(savedDraft.transcript);
+  expect((request.body as FormData).get("transcript")).toBe(draft.transcript);
   expect(storage.deleteDraft).not.toHaveBeenCalled();
   return { fetchMock, posts, resolveReadback };
 }
@@ -93,6 +93,31 @@ test("deletes the draft only after the started run's transcript is confirmed", a
   await waitFor(() => expect(storage.deleteDraft).toHaveBeenCalledExactlyOnceWith(savedDraft.id));
   expect(push).toHaveBeenCalledWith("/runs/run-1");
   expect(h.posts()).toHaveLength(1);
+});
+
+test("accepts only equivalent line endings during readback and then deletes local audio", async () => {
+  const draft = { ...savedDraft, transcript: "First line.\nSecond line." };
+  const h = await submitSavedDraft(draft);
+  await act(async () => {
+    h.resolveReadback(response({ id: "run-1", transcript: "First line.\r\nSecond line." }));
+  });
+  await waitFor(() => expect(storage.deleteDraft).toHaveBeenCalledExactlyOnceWith(draft.id));
+  expect(push).toHaveBeenCalledWith("/runs/run-1");
+  expect(h.posts()).toHaveLength(1);
+});
+
+test("retries readback without posting a second run", async () => {
+  const h = await submitSavedDraft();
+  await act(async () => { h.resolveReadback(response({ detail: "unavailable" }, false)); });
+  expect(await screen.findByRole("alert")).toBeTruthy();
+  expect(storage.deleteDraft).not.toHaveBeenCalled();
+  h.fetchMock.mockImplementation((input) => input === "/api/runs/run-1"
+    ? Promise.resolve(response({ id: "run-1", transcript: savedDraft.transcript }))
+    : new Promise<Response>(() => {}));
+  fireEvent.click(screen.getByRole("button", { name: "Retry confirmation" }));
+  await waitFor(() => expect(storage.deleteDraft).toHaveBeenCalledExactlyOnceWith(savedDraft.id));
+  expect(h.posts()).toHaveLength(1);
+  expect(push).toHaveBeenCalledWith("/runs/run-1");
 });
 
 test.each([
