@@ -8,7 +8,7 @@ const mocks = vi.hoisted(() => ({
   download: vi.fn(),
 }));
 
-vi.mock("next/navigation", () => ({ useParams: () => ({ id: "old-run" }) }));
+vi.mock("next/navigation", () => ({ useParams: () => ({ id: "old-run" }), useRouter: () => ({ push: vi.fn() }) }));
 vi.mock("next/link", () => ({
   default: ({ href, children, ...props }: React.ComponentProps<"a">) => <a href={href} {...props}>{children}</a>,
 }));
