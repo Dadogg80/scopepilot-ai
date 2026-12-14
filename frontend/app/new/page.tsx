@@ -9,7 +9,7 @@ import { Stepper } from "@/components/stepper";
 import { api } from "@/lib/api";
 import type { Lang } from "@/lib/discovery";
 import type { Market } from "@/lib/settings";
-import { toWav } from "@/lib/wav";
+import { audioSegments, transcribeSegments } from "@/lib/wav";
 import {
   appendRecordingChunk, createRecording, deleteDraft, listDrafts, listRecordings, loadRecording, saveDraft,
   type MeetingDraft, type MeetingRecording,
@@ -60,6 +60,7 @@ export default function NewRun() {
   const [source, setSource] = useState<Source>("record");
   const [transcript, setTranscript] = useState("");
   const [transcribing, setTranscribing] = useState(false);
+  const [transcriptionProgress, setTranscriptionProgress] = useState<{ index: number; total: number } | null>(null);
   const [savingAudio, setSavingAudio] = useState(false);
   const [starting, setStarting] = useState(false);
   const [error, setError] = useState("");
@@ -207,21 +208,26 @@ export default function NewRun() {
     setTranscribing(true);
     setError("");
     try {
-      const form = new FormData();
-      form.set("audio", await toWav(audio, name));
-      const reply = await api<{ transcript: string }>("/transcriptions", { method: "POST", body: form });
+      setTranscriptionProgress(null);
+      const result = await transcribeSegments(audioSegments(audio, name), async (segment) => {
+        const form = new FormData();
+        form.set("audio", segment);
+        return api<{ transcript: string }>("/transcriptions", { method: "POST", body: form });
+      }, (index, total) => setTranscriptionProgress({ index, total }));
       if (!snapshot.current) throw new Error("Missing draft");
       const current = snapshot.current;
-      const text = current.transcript.trim() ? `${current.transcript}\n${reply.transcript}` : reply.transcript;
+      const text = current.transcript.trim() ? `${current.transcript}\n${result}` : result;
       const ids = [...current.transcribedRecordings, recordingId];
       const next = { ...current, transcript: text, transcribedRecordings: ids, updatedAt: Date.now() };
       snapshot.current = next;
       setTranscript(text);
       setTranscribedRecordings(ids);
       await persist(next);
-    } catch {
-      setError("Transcription or saving failed. Your saved audio is still available to retry; check the transcript before retrying.");
+    } catch (error) {
+      const detail = error instanceof Error ? error.message : "Transcription or saving failed.";
+      setError(detail + " Your saved audio is still available. Check the transcript before retrying.");
     } finally {
+      setTranscriptionProgress(null);
       transcribingRef.current = false;
       setTranscribing(false);
     }
@@ -505,7 +511,7 @@ export default function NewRun() {
                 <span className="help">Speaker names and timestamps help, but are not required.</span>
               </label>
             )}
-            {transcribing && <p role="status" className="font-medium text-accent">Transcribing the audio. This can take a minute…</p>}
+            {transcribing && <p role="status" className="font-medium text-accent">{transcriptionProgress ? `Transcribing segment ${transcriptionProgress.index} of ${transcriptionProgress.total}…` : "Preparing audio for transcription…"}</p>}
           </div>
           {unsavedAudio && <div role="alert" className="card space-y-2">
             <p>This audio is only in memory and will be lost if the page closes.</p>
