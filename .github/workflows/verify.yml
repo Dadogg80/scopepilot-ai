@@ -1,5 +1,5 @@
 name: Verify ScopePilot
-on: [pull_request, push]
+on: [pull_request, push, workflow_dispatch]
 permissions:
   contents: read
 jobs:
@@ -30,3 +30,63 @@ jobs:
       - run: npm run typecheck
       - run: npm test
       - run: npm run build
+  deploy_azure:
+    name: Deploy Azure backend
+    needs: [backend, frontend]
+    if: >-
+      github.repository == 'Dadogg80/scopepilot-ai' &&
+      github.ref == 'refs/heads/main' &&
+      (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
+      vars.AZURE_DEPLOY_ENABLED == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    environment: azure-production
+    concurrency:
+      group: scopepilot-azure-production
+      cancel-in-progress: false
+    permissions:
+      contents: read
+      id-token: write
+    env:
+      AZURE_CORE_OUTPUT: none
+      AZURE_CORE_ONLY_SHOW_ERRORS: 'true'
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - name: Confirm current main
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+      - name: Build immutable release candidate
+        run: |
+          set -euo pipefail
+          image="scopepilotacr.azurecr.io/scopepilot-api:git-${GITHUB_SHA}-${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          docker build --platform linux/amd64 --tag "$image" .
+          test "$(docker image inspect --format '{{.Os}}/{{.Architecture}}' "$image")" = linux/amd64
+          echo "RELEASE_TAG=$image" >> "$GITHUB_ENV"
+      - name: Azure OIDC login
+        uses: azure/login@7ddb5af1ef8758cf1353cf3b42f940aee27ba21c # v3.0.2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      - name: Install Container Apps CLI extension
+        run: az extension add --name containerapp --upgrade --only-show-errors
+      - name: Push and verify image digest
+        run: |
+          set -euo pipefail
+          az acr login --name scopepilotacr --only-show-errors
+          docker push "$RELEASE_TAG"
+          digest=$(az acr repository show --name scopepilotacr --image "${RELEASE_TAG#*/}" --query digest -o tsv)
+          [[ "$digest" =~ ^sha256:[0-9a-f]{64}$ ]]
+          echo "RELEASE_IMAGE=scopepilotacr.azurecr.io/scopepilot-api@$digest" >> "$GITHUB_ENV"
+      - name: Recheck current main before cutover
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+      - name: Controlled single-writer deployment
+        run: python3 scripts/deploy_azure.py
+      - name: Remove registry login
+        if: always()
+        run: docker logout scopepilotacr.azurecr.io

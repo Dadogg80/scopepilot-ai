@@ -10,6 +10,8 @@ Development shall be carried out incrementally. Each milestone shall result in w
 
 ## Current engineering handoff — Task 06 (14 December 2026)
 
+**Later deployment checkpoint (14 December 2026):** See [Azure backend CI/CD runbook](08-Azure-CICD-Runbook.md) for the subsequent manual stop-before-start rollout, outstanding verification and proposed automation activation gates. The earlier rollout caveat below remains historical context.
+
 **Resume here in the next development session.** Tasks 04 and 05 are included in source commit `9040536ad066f60ea589a50baadcfb37c9737961`, which matched local `HEAD`, `origin/main`, and GitHub `main` during Task 06A. The full backend suite passed (237 passed, 1 deselected). A Linux/AMD64 image was pushed to the existing ACR as `scopepilotacr.azurecr.io/scopepilot-api:git-9040536ad066f60ea589a50baadcfb37c9737961`, digest `sha256:4d939f8f3ff1f5a907b8b1eb1985800df555b5c75195a5e308dd9af0a78c626c`.
 
 Task 06A deployed revision `ca-scopepilot-api--0000007`; it is Healthy with 100% traffic, and direct `/health` returned `{"status":"ok"}`. The deployment retained system-assigned Managed Identity, `RUNS_DIR=/app/runs`, the existing Azure Files `runs` share mounted with `nobrl`, and the 0–1 replica limit. The previous revision `ca-scopepilot-api--0000006` remains available but inactive with zero replicas. Authenticated diagnostics GET and bounded deep POST succeeded through the Vercel production proxy. Azure Files diagnostics passed its synthetic temporary-file probe. Managed Identity and Foundry metadata checks remain `unknown`; no agent inference was run.
