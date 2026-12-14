@@ -54,12 +54,15 @@ _CUSTOMER_FEATURE_TERMS = re.compile(
 # functionality, not every occurrence of a financial word in the offer.
 _FEATURE_PHRASES = {
     "cost": r"\bcost (?:management|tracking|calculations?|allocation|reporting|data|records?)\b|"
+            r"\bcost (?:allocation|distribution) (?:method|logic|rules)\b|"
             r"\b(?:manage|track|calculate|allocate|record|configure|register|monitor|view) (?:monthly |employee |project |their own )?costs?\b|"
-            r"\bmonthly (?:employee )?cost (?:configuration|management|allocation)\b",
+            r"\bmonthly (?:employee )?cost (?:configuration|management|allocation)\b|"
+            r"\b(?:distribute|distributing|allocate|allocating) (?:a person's |each person's )?"
+            r"(?:fixed )?monthly costs? (?:across|between|to) (?:multiple )?projects\b",
     "margin": r"\b(?:profit |target |gross )?margin (?:calculations?|configuration|management|tracking|settings)\b|"
               r"\b(?:calculate|configure|manage|set|track) (?:profit |target |gross )?margins?\b|"
               r"\bconfigurable (?:profit |target |gross )?margins?\b",
-    "risk": r"\brisk (?:management|tracking|assessment)\b|\b(?:track|manage|assess|monitor) (?:their own )?risks?\b",
+    "risk": r"\brisk (?:management|tracking|assessments?|analys[ei]s)\b|\b(?:track|manage|assess|monitor) (?:their own )?risks?\b",
     "salary": r"\bsalary (?:administration|management|calculations?|configuration)\b|"
               r"\b(?:administer|manage|calculate|configure|record) salar(?:y|ies)\b",
     "financial_reporting": r"\bfinancial report(?:ing|s)?\b",
@@ -67,8 +70,30 @@ _FEATURE_PHRASES = {
             r"\b(?:configure|define|set|manage|assign) (?:role[- ]based )?(?:hourly )?(?:billing |sales )?rates?\b",
 }
 _FEATURE_PATTERNS = {key: re.compile(pattern, re.IGNORECASE) for key, pattern in _FEATURE_PHRASES.items()}
-# Keep unapproved numbers and seller-owned claims outside the functional
-# exception. Ambiguous financial text is deliberately blocked for owner review.
+# Only explicit product actions followed by a bounded vocabulary of data fields
+# can authorize coordinated lists. Never extend a match into arbitrary prose.
+_FEATURE_LIST_ITEM = (
+    r"(?:company (?:info|information|data)|team (?:members|resources)|employees|roles|"
+    r"competencies|skills|availability|capacity|transcripts|user profiles|technical components|offers|approvals|"
+    r"(?:(?:fixed )?monthly |employee |personnel |project |resource )?costs?|"
+    r"sales prices|coverage ratio|contribution margin|(?:project |target |profit |gross )?margins?|"
+    r"risk (?:management|assessments?|analys[ei]s)|salar(?:y|ies)|financial report(?:ing|s)?|"
+    r"(?:role[- ]based )?(?:hourly )?(?:billing |sales )?rates?)"
+)
+_FEATURE_LIST = re.compile(
+    r"\b(?:calculat(?:e|es|ing)|manag(?:e|es|ing)|configur(?:e|es|ing)|"
+    r"track(?:s|ing)?|record(?:s|ing)?|register(?:s|ing)?|monitor(?:s|ing)?|"
+    r"stor(?:e|es|ing)|collect(?:s|ing)?|maintain(?:s|ing)?|"
+    r"with their own)\s+(?:their own\s+)?" + _FEATURE_LIST_ITEM + r"\b"
+    r"(?:(?:\s*,\s*(?:and\s+)?|\s+and\s+)" + _FEATURE_LIST_ITEM + r"\b)+",
+    re.IGNORECASE,
+)
+# A default product setting is not the seller's actual margin. The only
+# numeric exception is an explicitly grounded, identically worded default.
+_DEFAULT_TARGET_MARGIN = re.compile(
+    r"\bdefault target margin of (?:100|[1-9]?[0-9])\s*%",
+    re.IGNORECASE,
+)
 _FEATURE_CLAIM = re.compile(
     r"\d|\b(?:our|vendor['’]s|supplier['’]s)\s+(?:\w+\s+){0,3}"
     r"(?:costs?|margins?|risks?|salar(?:y|ies)|rates?|findings?)\b",
@@ -93,21 +118,55 @@ def _feature_concept(term: str) -> str:
     return "finding"
 
 
+def _feature_spans(line: str) -> list[tuple[str, int, int]]:
+    spans = [(concept, phrase.start(), phrase.end())
+             for concept, pattern in _FEATURE_PATTERNS.items() for phrase in pattern.finditer(line)]
+    for phrase in _FEATURE_LIST.finditer(line):
+        for term in _CUSTOMER_FEATURE_TERMS.finditer(line, phrase.start(), phrase.end()):
+            concept = _feature_concept(term[0])
+            if concept in _FEATURE_PATTERNS:
+                spans.append((concept, term.start(), term.end()))
+    return spans
+
+
+def _default_settings(line: str):
+    """Only a default explicitly attached to product functionality may be numeric."""
+    subject = r"\b(?:(?:the )?(?:system|application|product|platform|software|module)|users|companies|customers)(?: can| shall| must)?\s+"
+    for match in _DEFAULT_TARGET_MARGIN.finditer(line):
+        prefix = line[:match.start()]
+        if re.search(subject + r"(?:supports?|provides?|configures?|sets?)\s+(?:a\s+)?(?:configurable\s+)?$", prefix, re.IGNORECASE):
+            yield match
+        elif any(re.search(subject + "$", prefix[:phrase.start()], re.IGNORECASE)
+                 and re.fullmatch(r"\s+with (?:a )?", prefix[phrase.end():], re.IGNORECASE)
+                 for phrase in _FEATURE_LIST.finditer(prefix)):
+            yield match
+
+
 def _functional_wording_problems(document: str, requirements: list[str]) -> list[str]:
-    grounded = {
-        concept for concept, pattern in _FEATURE_PATTERNS.items()
-        if any(isinstance(requirement, str) and pattern.search(requirement) for requirement in requirements)
-    }
+    basis = [requirement for requirement in requirements if isinstance(requirement, str)]
+    grounded = {concept for requirement in basis for concept, _, _ in _feature_spans(requirement)}
+    defaults = {match[0].casefold() for requirement in basis
+                for match in _default_settings(requirement)}
     problems = []
     for line in document.splitlines():
+        spans = _feature_spans(line)
+        # Mask only approved numeric settings for the existing claim check.
+        # Global amount, forbidden language, date and employee checks still run.
+        claim_text = line
+        allowed_defaults = [default for default in _default_settings(line)
+                            if default[0].casefold() in defaults]
+        for default in reversed(allowed_defaults):
+            spans.append(("margin", default.start(), default.end()))
+            claim_text = claim_text[:default.start()] + re.sub(r"\d", " ", default[0]) + claim_text[default.end():]
+        line_claim = _FEATURE_CLAIM.search(claim_text)
         for match in _CUSTOMER_FEATURE_TERMS.finditer(line):
             concept = _feature_concept(match[0])
-            pattern = _FEATURE_PATTERNS.get(concept)
-            local = pattern and any(
-                phrase.start() <= match.start() and phrase.end() >= match.end()
-                for phrase in pattern.finditer(line)
-            )
-            if concept not in grounded or not local or _FEATURE_CLAIM.search(line):
+            local = any(key == concept and start <= match.start() and end >= match.end()
+                        for key, start, end in spans)
+            authorized = concept in grounded or (concept == "margin" and any(
+                default.start() <= match.start() and default.end() >= match.end()
+                for default in allowed_defaults))
+            if not authorized or not local or line_claim:
                 problems.append(f"unsupported functional wording: {match[0]!r}")
     return problems
 
