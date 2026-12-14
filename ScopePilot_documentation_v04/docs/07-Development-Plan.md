@@ -23,8 +23,15 @@ The owner accepted the single-user MVP architecture: retain the 0–1 scale and 
 | Phase | Status | Remaining work |
 | --- | --- | --- |
 | 06A – Backend production deployment | **Deployed with rollout-procedure caveat** | Revision 0000007 is live. Before the next rollout, prove that ACA can stop all old writers before starting the replacement; preserve the current 0–1 limit and rollback revision. |
-| 06B – Foundry agent instructions and evaluation | Pending | Review/synchronize Task 05 instruction addenda only after owner authorization. Run authorized synthetic clarification evaluations; do not change runtime models or invoke paid inference without separate authorization. |
+| 06B – Foundry agent instructions and evaluation | **In progress — scope agent checkpoint verified in Playground** | Finish the budget-conflict wording, complete the batch evaluation, and verify the active agent version through a synthetic application run. |
 | 06C – Final QA, security and production acceptance | Pending | Complete remaining release gates, full regression suites, security/privacy review, coordinated production verification and owner acceptance. |
+
+### Task 06B checkpoint — Scope & Requirements
+
+- **Active Foundry baseline.** Version 15 of `scope-requirements-agent` was verified after reloading Foundry. It restores the exact version 9 system prompt after candidate versions 10–14 failed to reliably retain both values in the budget-conflict replay. The model deployment is `gpt-4.1-mini`.
+- **Synthetic checks.** Version 8 accepted EUR 22,000 as confirmed despite a previous EUR 18,000 answer. Four version 9 Playground traces covered a complete, partial, missing, and conflicting budget answer. A fresh version 15 replay produced one nonblocking `open_questions` entry with both amounts and returned `ready` with an empty `blocking_reasons` array. The entry still contained the original generic budget question before the reconciliation question. A strict single-question check remains open.
+- **Batch evaluation.** The portal setup targeted version 9 with 15 synthetic rows and the planned dataset `scopepilot-06b-synthetic-clarifications-v9`. `Relevance` and `Task adherence` showed as configured, but `Next` stayed disabled at `Criteria`. The existing-traces route reported that the Foundry project's managed identity needs `Monitoring Reader` on Application Insights. The batch was not submitted and no role change was made.
+- **Application verification.** The deployed backend source calls Foundry by agent name without pinning a version. Confirm `agent.version` in the Foundry trace for the next authorized synthetic application run. The Playground replay did not exercise the deployed application.
 
 ### Remaining release gates
 
@@ -36,7 +43,7 @@ The owner accepted the single-user MVP architecture: retain the 0–1 scale and 
 - Complete Foundry metadata pagination and agent/model diagnostics. Review accessibility, contrast, keyboard and screen-reader behavior, and the reported jsdom navigation warning.
 - Run full backend/frontend regression suites, TypeScript checks and production build; complete code, security, data-integrity and UX reviews. Verify coordinated frontend/backend/Foundry compatibility using synthetic data only.
 
-**Reported test baseline:** Task 05 and Task 06A backend validation: 237 passed, 1 deselected; Task 05 frontend suite: 158 tests passed, TypeScript and production build passed. Task 06A.1 file-lock/recovery regressions: 4 passed, 27 deselected. Task 06A verified Linux/AMD64 image metadata, ACR digest, live health, Vercel diagnostics proxy, Azure Files temporary-file probe and unchanged production record hashes. Deep Managed Identity/Foundry metadata checks remain unknown. No Foundry instruction synchronization or paid inference was performed.
+**Reported test baseline:** Task 05 and Task 06A backend validation: 237 passed, 1 deselected; Task 05 frontend suite: 158 tests passed, TypeScript and production build passed. Task 06A.1 file-lock/recovery regressions: 4 passed, 27 deselected. Task 06A verified Linux/AMD64 image metadata, ACR digest, live health, Vercel diagnostics proxy, Azure Files temporary-file probe and unchanged production record hashes. Deep Managed Identity/Foundry metadata checks remain unknown. Task 06A did not synchronize Foundry instructions or run inference. See the Task 06B checkpoint for subsequent Foundry changes and Playground tests.
 
 **Continuation rules:** Read AGENTS.md and verify actual Azure, Vercel and Git state before repeating completed work. Do not introduce PostgreSQL, Prisma, IaC or new Azure resources. Do not change runtime models, approve proposals, reconcile production records, synchronize Foundry instructions or run paid inference without the applicable owner authorization. Keep the existing mount and replica limit. Do not deploy again until the no-overlap ACA stop-before-start procedure is verified. This handoff is documentation only and does not authorize additional execution.
 
