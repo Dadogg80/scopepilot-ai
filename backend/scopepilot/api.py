@@ -38,11 +38,13 @@ from pydantic import BaseModel, Field
 
 from . import approvals, clarifications, diagnostics, progress, telemetry
 from .agents.foundry_client import describe_error
+from .agents.proposal_discussion import DiscussionUnavailable, discuss_proposal
 from .config import setting
 from .contract import contract_draft_path, create_contract, read_contract
 from .orchestrator import run_chain
 from .pricing_tool import MARKETS
 from .proposal import build_dto, check_draft
+from .proposal_revision import correction_preview, implementation_checklist
 from .transcription import as_text, transcribe
 
 # RUNS_DIR points at a mounted volume (Azure Files) in Container Apps; locally it is runs/.
@@ -973,7 +975,7 @@ def _has_recheckable_proposal(state: dict) -> bool:
     )
 
 
-def _finish_proposal_recheck(state: dict, store: Path) -> dict:
+def _finish_staged_proposal(state: dict, store: Path) -> dict:
     try:
         request = approvals.ensure_request(store, {
             **state["result"],
@@ -984,7 +986,7 @@ def _finish_proposal_recheck(state: dict, store: Path) -> dict:
         state.update(status=request["status"], supersedes_run_id=request.get("supersedes_run_id"))
         _save(state)
     except (approvals.ApprovalError, OSError):
-        raise HTTPException(503, "Could not save the rechecked draft. Retry to recover it safely.") from None
+        raise HTTPException(503, "Could not save the draft. Retry to recover it safely.") from None
     return _submission_response(state)
 
 
@@ -1004,7 +1006,7 @@ def revalidate_proposal(run_id: str) -> dict:
         store = RUNS / "approvals"
         if latest.get("proposal_rechecked_from") == source_id:
             if latest["status"] == "running":
-                return _finish_proposal_recheck(latest, store)
+                return _finish_staged_proposal(latest, store)
             return _submission_response(latest)
         if latest["id"] != source_id or not _has_recheckable_proposal(source):
             raise HTTPException(409, "Only the latest run blocked solely by proposal wording can be rechecked.")
@@ -1052,9 +1054,131 @@ def revalidate_proposal(run_id: str) -> dict:
         # Save the validated result before creating approval state, as the full
         # pipeline does. Startup or a repeated click can finish a partial write.
         _save(child)
-        return _finish_proposal_recheck(child, store)
+        return _finish_staged_proposal(child, store)
     finally:
         _release_file_lock(descriptor)
+
+
+def _revision_request(run_id: str) -> dict:
+    request = _request(run_id)
+    if request["status"] not in {"approved", "awaiting_approval"} or not isinstance(request.get("dto"), dict):
+        raise HTTPException(409, "Open a current proposal before discussing revisions.")
+    return request
+
+
+class ProposalMessage(BaseModel):
+    role: Literal["user", "assistant"]
+    text: str = Field(min_length=1, max_length=2000)
+
+
+class ProposalDiscussion(BaseModel):
+    messages: list[ProposalMessage] = Field(min_length=1, max_length=8)
+
+
+@app.post("/runs/{run_id}/proposal-discussion")
+def proposal_discussion(run_id: str, body: ProposalDiscussion) -> dict:
+    request = _revision_request(run_id)
+    if body.messages[-1].role != "user" or not body.messages[-1].text.strip():
+        raise HTTPException(422, "Enter a change or question to discuss.")
+    # No transcript, internal pricing, risk reports, team metadata or instructions
+    # from the proposal are sent. This assistant has no tools or write permissions.
+    dto = request["dto"]
+    context = {
+        "requirements": [text[:800] for text in dto.get("requirements", [])[:50]],
+        "exclusions": [text[:800] for text in dto.get("exclusions", [])[:30]],
+        "assumptions": [text[:800] for text in dto.get("assumptions", [])[:30]],
+        "summary": request["draft"].get("summary", "")[:3000],
+        "deliverables": [text[:800] for text in request.get("deliverables", [])[:50]],
+    }
+    try:
+        impact, reply = discuss_proposal(context, [message.model_dump() for message in body.messages])
+    except DiscussionUnavailable as error:
+        raise HTTPException(503, str(error)) from None
+    return {"reply": reply, "impact": impact}
+
+
+class EditorialPreview(BaseModel):
+    terms: list[Literal["Resent", "Postgres SQL"]] = Field(min_length=1, max_length=2)
+
+
+class EditorialConfirmation(EditorialPreview):
+    preview_id: str = Field(pattern=r"^[a-f0-9]{64}$")
+
+
+@app.post("/runs/{run_id}/proposal-revision-preview")
+def preview_proposal_revision(run_id: str, body: EditorialPreview) -> dict:
+    request = _revision_request(run_id)
+    digest, changes, _ = correction_preview(request, body.terms)
+    return {"preview_id": digest, "changes": changes}
+
+
+@app.post("/runs/{run_id}/proposal-revision")
+def save_proposal_revision(run_id: str, body: EditorialConfirmation) -> dict:
+    source = _load(run_id)
+    source_id = source["id"]
+    lineage_id = source.get("lineage_id") or source_id
+    descriptor = _acquire_lineage(lineage_id)
+    try:
+        latest = _lineage_states(lineage_id)[-1]
+        store = RUNS / "approvals"
+        if (latest.get("editorial_parent") == source_id
+                and latest.get("editorial_preview_id") == body.preview_id):
+            return _finish_staged_proposal(latest, store) if latest["status"] == "running" else _submission_response(latest)
+        if latest["id"] != source_id:
+            raise HTTPException(409, "A newer run exists. Open that run before saving a revision.")
+        visibility = _visibility_path(source_id)
+        if visibility.exists() and visibility.read_text() != "active":
+            raise HTTPException(409, "Only active proposals can be revised.")
+        request = _revision_request(source_id)
+        digest, changes, draft = correction_preview(request, body.terms)
+        if digest != body.preview_id or not changes:
+            raise HTTPException(409, "The preview is stale or empty. Check the proposal again.")
+        if date.fromisoformat(request["valid_until"]) < datetime.now(timezone.utc).date():
+            raise HTTPException(409, "The proposal expired. Its price and dates must be reviewed.")
+        if request["status"] == "approved" and not approvals.is_approval_valid(store, source_id):
+            raise HTTPException(409, "The approved proposal was changed. No revision was created.")
+        dto = {**request["dto"], "proposal_version": approvals.next_version(store, lineage_id),
+               "valid_until": request["valid_until"]}
+        prior = source["result"]
+        pricing = prior["financial"]["pricing"]
+        document, problems = check_draft(draft, dto, pricing)
+        if document is None or problems:
+            raise HTTPException(409, "The new wording did not pass proposal validation.")
+
+        child_id = str(uuid4())
+        now = datetime.now(timezone.utc).isoformat(timespec="milliseconds")
+        metrics = {"executed": 0, "reused": 1}
+        result = {**prior, "run_id": child_id, "status": "awaiting_approval", "blocking_reasons": [],
+                  "execution_metrics": metrics, "executed_agents": [], "reused_agents": ["proposal-agent"],
+                  "proposal": {"status": "draft", "document": document, "draft": draft, "dto": dto}}
+        result.pop("blocking_issues", None)
+        child = {
+            "id": child_id, "lineage_id": lineage_id, "lineage_sequence": latest.get("lineage_sequence", 0) + 1,
+            "parent_run_id": source_id, "supersedes_run_id": None, "proposal_rechecked_from": source_id,
+            "editorial_parent": source_id, "editorial_preview_id": digest,
+            "status": "running", "created_at": now, "result": result, "error": None,
+            "input": source["input"], "clarifications": _clarifications_for_state(source),
+            "steps": [{"name": "proposal-agent", "status": "done", "started_at": now, "ended_at": now}],
+            "execution_metrics": metrics, "executed_agents": [], "reused_agents": ["proposal-agent"],
+        }
+        # A decision may arrive while the revision is being rendered. Serialize
+        # the last freshness check with approval changes, then stage the result.
+        with approvals.lineage_guard(store, lineage_id):
+            fresh = _revision_request(source_id)
+            if correction_preview(fresh, body.terms)[0] != body.preview_id:
+                raise HTTPException(409, "The proposal changed. Generate a new preview.")
+            _save(child)
+        return _finish_staged_proposal(child, store)
+    finally:
+        _release_file_lock(descriptor)
+
+
+@app.get("/runs/{run_id}/implementation-checklist")
+def get_implementation_checklist(run_id: str) -> dict:
+    request = _request(run_id)
+    if request["status"] != "approved" or not approvals.is_approval_valid(RUNS / "approvals", request["id"]):
+        raise HTTPException(409, "An unchanged, approved proposal is required to create an implementation checklist.")
+    return implementation_checklist(request)
 
 
 class RunVisibility(BaseModel):

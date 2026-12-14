@@ -915,3 +915,90 @@ def test_open_saved_contract_is_read_only_and_requires_unchanged_approval(client
     assert client.get("/runs").json()[0]["has_contract_draft"] is True
     (folder / "approved.md").write_text("Different proposal", encoding="utf-8")
     assert client.get(url).status_code == 409
+
+
+def _proposal_for_editorial_revision(client, monkeypatch, *, approve=True):
+    from datetime import datetime, timezone
+    from test_proposal import PRICING, SCOPE, build_dto, check_draft, draft
+
+    def make_chain(transcript, run_id, **options):
+        day = datetime.now(timezone.utc).date()
+        basis = build_dto(SCOPE, None, PRICING, project_name="Synthetic portal",
+                          customer_name="Example buyer", today=day)
+        original = draft(summary="The portal connects to Resent and Postgres SQL.")
+        document, errors = check_draft(original, basis, PRICING)
+        assert not errors
+        return {
+            "run_id": run_id, "status": "awaiting_approval", "scope_requirements": SCOPE,
+            "financial": {"pricing": PRICING, "assessment": {}}, "risk_quality": {"findings": []},
+            "proposal": {"status": "draft", "document": document, "draft": original, "dto": basis},
+            "blocking_reasons": [],
+        }
+
+    monkeypatch.setattr(api, "run_chain", make_chain)
+    rid = start(client, transcript="Synthetic notes", project_name="Synthetic portal", customer_name="Example buyer").json()["run_id"]
+    if approve:
+        assert client.post(f"/runs/{rid}/approval", json={"decision": "approve", "by": "Test owner"}).status_code == 200
+    monkeypatch.setattr(api, "run_chain", lambda *args, **kwargs: pytest.fail("Editorial revisions must not call the chain"))
+    return rid
+
+
+def test_editorial_preview_and_save_preserve_the_approved_proposal_and_terms(client, monkeypatch):
+    rid = _proposal_for_editorial_revision(client, monkeypatch)
+    base = f"/runs/{rid}"
+    approved = (api.RUNS / "approvals" / rid / "approved.md")
+    original = approved.read_bytes()
+    preview = client.post(base + "/proposal-revision-preview", json={"terms": ["Resent"]}).json()
+    (change,) = preview["changes"]
+    assert "Resend" in change["after"] and "Postgres SQL" in change["after"]
+    assert approved.read_bytes() == original
+    assert len(list((api.RUNS / "api").glob("*.json"))) == 1
+    save = {"terms": ["Resent"], "preview_id": preview["preview_id"]}
+    assert client.post(base + "/proposal-revision", json={**save, "terms": ["Postgres SQL"]}).status_code == 409
+    assert client.post(base + "/proposal-revision", json={**save, "terms": ["Add automatic sending"]}).status_code == 422
+    response = client.post(base + "/proposal-revision", json=save)
+    assert response.status_code == 200, response.text
+    child = response.json()["run_id"]
+    assert client.post(base + "/proposal-revision", json=save).json()["run_id"] == child
+    result = client.get(f"/runs/{child}").json()
+    proposal = client.get(f"/runs/{child}/proposal").json()
+    old = client.get(base + "/proposal").json()
+    assert result["execution_metrics"]["executed"] == 0
+    assert proposal["status"] == "awaiting_approval" and proposal["version"] == "2"
+    assert "Resend" in proposal["document"] and "4048.50" in proposal["document"]
+    assert approved.read_bytes() == original and old["approved"] is True
+    assert proposal["valid_until"] == old["valid_until"]
+    assert not (api.RUNS / "approvals" / child / "approved.md").exists()
+
+
+def test_discussion_receives_no_transcript_or_internal_financial_basis_and_cannot_write(client, monkeypatch):
+    rid = _proposal_for_editorial_revision(client, monkeypatch)
+    original = api._state_file(rid).read_bytes()
+
+    def model(context, messages):
+        assert set(context) == {"requirements", "exclusions", "assumptions", "summary", "deliverables"}
+        assert "Synthetic notes" not in str(context) and "total_cost" not in str(context)
+        assert messages[-1]["role"] == "user"
+        return "scope", "Review scope and pricing before promising automated delivery."
+
+    monkeypatch.setattr(api, "discuss_proposal", model)
+    url = f"/runs/{rid}/proposal-discussion"
+    assert TestClient(api.app).post(url, json={"messages": []}).status_code == 401
+    response = client.post(url, json={"messages": [{"role": "user", "text": "Add automated delivery"}]})
+    assert response.json()["impact"] == "scope"
+    assert api._state_file(rid).read_bytes() == original
+    assert len(list((api.RUNS / "api").glob("*.json"))) == 1
+
+
+def test_checklist_uses_only_currently_valid_approved_document(client, monkeypatch):
+    rid = _proposal_for_editorial_revision(client, monkeypatch, approve=False)
+    base = f"/runs/{rid}"
+    url = base + "/implementation-checklist"
+    assert client.get(url).status_code == 409
+    assert client.post(base + "/approval", json={"decision": "approve", "by": "Test owner"}).status_code == 200
+    checklist = client.get(url).json()
+    assert checklist["proposal_version"] == "1"
+    assert checklist["tasks"][0]["source"].endswith("Scope item 1")
+    source = api.RUNS / "approvals" / rid / "approved.md"
+    source.write_text("tampered", encoding="utf-8")
+    assert client.get(url).status_code == 409
