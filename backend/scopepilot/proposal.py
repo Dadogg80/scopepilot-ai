@@ -47,7 +47,31 @@ FORBIDDEN = re.compile(
     re.IGNORECASE,
 )
 _CUSTOMER_FEATURE_TERMS = re.compile(
-    r"\b(costs?|margins?|risks?|salar(?:y|ies)|financial report(?:ing|s)?)\b",
+    r"\b(costs?|margins?|risks?|salar(?:y|ies)|financial report(?:ing|s)?|hourly|rates?|findings?)\b",
+    re.IGNORECASE,
+)
+# A requirement authorizes terminology in a local description of product
+# functionality, not every occurrence of a financial word in the offer.
+_FEATURE_PHRASES = {
+    "cost": r"\bcost (?:management|tracking|calculations?|allocation|reporting|data|records?)\b|"
+            r"\b(?:manage|track|calculate|allocate|record|configure|register|monitor|view) (?:monthly |employee |project |their own )?costs?\b|"
+            r"\bmonthly (?:employee )?cost (?:configuration|management|allocation)\b",
+    "margin": r"\b(?:profit |target |gross )?margin (?:calculations?|configuration|management|tracking|settings)\b|"
+              r"\b(?:calculate|configure|manage|set|track) (?:profit |target |gross )?margins?\b|"
+              r"\bconfigurable (?:profit |target |gross )?margins?\b",
+    "risk": r"\brisk (?:management|tracking|assessment)\b|\b(?:track|manage|assess|monitor) (?:their own )?risks?\b",
+    "salary": r"\bsalary (?:administration|management|calculations?|configuration)\b|"
+              r"\b(?:administer|manage|calculate|configure|record) salar(?:y|ies)\b",
+    "financial_reporting": r"\bfinancial report(?:ing|s)?\b",
+    "rate": r"\b(?:configurable|role[- ]based|customer[- ]configured) (?:hourly )?(?:billing |sales )?rates?\b|"
+            r"\b(?:configure|define|set|manage|assign) (?:role[- ]based )?(?:hourly )?(?:billing |sales )?rates?\b",
+}
+_FEATURE_PATTERNS = {key: re.compile(pattern, re.IGNORECASE) for key, pattern in _FEATURE_PHRASES.items()}
+# Keep unapproved numbers and seller-owned claims outside the functional
+# exception. Ambiguous financial text is deliberately blocked for owner review.
+_FEATURE_CLAIM = re.compile(
+    r"\d|\b(?:our|vendor['’]s|supplier['’]s)\s+(?:\w+\s+){0,3}"
+    r"(?:costs?|margins?|risks?|salar(?:y|ies)|rates?|findings?)\b",
     re.IGNORECASE,
 )
 
@@ -62,7 +86,30 @@ def _feature_concept(term: str) -> str:
         return "risk"
     if term.startswith("salar"):
         return "salary"
-    return "financial_reporting"
+    if term.startswith("financial report"):
+        return "financial_reporting"
+    if term in {"hourly", "rate", "rates"}:
+        return "rate"
+    return "finding"
+
+
+def _functional_wording_problems(document: str, requirements: list[str]) -> list[str]:
+    grounded = {
+        concept for concept, pattern in _FEATURE_PATTERNS.items()
+        if any(isinstance(requirement, str) and pattern.search(requirement) for requirement in requirements)
+    }
+    problems = []
+    for line in document.splitlines():
+        for match in _CUSTOMER_FEATURE_TERMS.finditer(line):
+            concept = _feature_concept(match[0])
+            pattern = _FEATURE_PATTERNS.get(concept)
+            local = pattern and any(
+                phrase.start() <= match.start() and phrase.end() >= match.end()
+                for phrase in pattern.finditer(line)
+            )
+            if concept not in grounded or not local or _FEATURE_CLAIM.search(line):
+                problems.append(f"unsupported functional wording: {match[0]!r}")
+    return problems
 
 
 class ProposalError(ValueError):
@@ -241,15 +288,7 @@ def render(draft: dict, dto: dict) -> str:
 def disclosure_problems(document: str, dto: dict, pricing: dict) -> list[str]:
     """Internal information or unapproved figures in the rendered text."""
     problems = [f"forbidden wording: {match[0]!r}" for match in FORBIDDEN.finditer(document)]
-    grounded_features = {
-        _feature_concept(match[0])
-        for requirement in dto.get("requirements", [])
-        if isinstance(requirement, str)
-        for match in _CUSTOMER_FEATURE_TERMS.finditer(requirement)
-    }
-    for match in _CUSTOMER_FEATURE_TERMS.finditer(document):
-        if _feature_concept(match[0]) not in grounded_features:
-            problems.append(f"unsupported functional wording: {match[0]!r}")
+    problems.extend(_functional_wording_problems(document, dto.get("requirements", [])))
 
     plain = re.sub(r"(?<=\d)[, ](?=\d{3}\b)", "", document)
     total = dto["price"]["total_price"]
