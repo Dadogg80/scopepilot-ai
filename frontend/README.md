@@ -20,7 +20,7 @@ npm install
 npm run dev
 ```
 
-Open http://localhost:3000 or http://127.0.0.1:3000. The browser calls same-origin `/api` routes. Next.js adds the key on the server and forwards requests to http://127.0.0.1:8000 by default. A server environment variable takes precedence over the root file. To target a trusted remote backend, set `SCOPEPILOT_API_URL` in `frontend/.env.local` to its HTTPS origin and restart Next.js. The key must match that backend. The old NEXT_PUBLIC_API_URL setting is unused.
+Open http://localhost:3000 or http://127.0.0.1:3000 for the product overview, then select **Open workspace** for the dashboard at `/workspace`. The overview does not load workspace data. Existing run, review, contract and settings URLs remain unchanged; old dashboard folder links redirect to `/workspace`. The browser calls same-origin `/api` routes. Next.js adds the key on the server and forwards requests to http://127.0.0.1:8000 by default. A server environment variable takes precedence over the root file. To target a trusted remote backend, set `SCOPEPILOT_API_URL` in `frontend/.env.local` to its HTTPS origin and restart Next.js. The key must match that backend. The old NEXT_PUBLIC_API_URL setting is unused.
 
 Run `npm run typecheck` and `npm test` to check the frontend.
 

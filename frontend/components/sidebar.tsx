@@ -122,15 +122,15 @@ export function Sidebar() {
       <div id="sidebar-menu" className={`${open ? "mt-4 flex" : "hidden"} flex-col gap-5 md:mt-0 md:flex md:flex-1`}>
         <Link href="/new" className="rounded-lg bg-white px-3 py-2 text-center font-semibold text-navy">Prepare meeting</Link>
         <nav aria-label="Runs" className="space-y-1">
-          <Link href="/" className={`flex items-center justify-between rounded px-2 py-1.5 hover:bg-white/10 ${path === "/" ? "bg-white/15" : ""}`} aria-current={path === "/" ? "page" : undefined}>
+          <Link href="/workspace" className={`flex items-center justify-between rounded px-2 py-1.5 hover:bg-white/10 ${path === "/workspace" ? "bg-white/15" : ""}`} aria-current={path === "/workspace" ? "page" : undefined}>
             Dashboard{waiting > 0 && <span className="rounded-full bg-glow px-2 text-xs font-bold text-navy" title="Waiting for your decision"><span className="sr-only">Waiting for you: </span>{waiting}</span>}
           </Link>
           <p className="px-2 pt-3 text-xs font-semibold uppercase tracking-wide text-slate-300">Projects</p>
           {groups.map((group) => <ProjectGroup key={projectDisplayKey(group[0])} group={group} path={path} />)}
           {!groups.length && <p className="px-2 text-xs text-slate-300">No active projects.</p>}
           <div className="space-y-1 border-t border-white/10 pt-3">
-            <a href="/#archive" className="block rounded px-2 py-1.5 text-sm hover:bg-white/10 focus-visible:outline-glow">Archived runs</a>
-            <a href="/#trash" className="block rounded px-2 py-1.5 text-sm hover:bg-white/10 focus-visible:outline-glow">Trash</a>
+            <a href="/workspace#archive" className="block rounded px-2 py-1.5 text-sm hover:bg-white/10 focus-visible:outline-glow">Archived runs</a>
+            <a href="/workspace#trash" className="block rounded px-2 py-1.5 text-sm hover:bg-white/10 focus-visible:outline-glow">Trash</a>
           </div>
         </nav>
         <div className="mt-auto grid gap-3">
