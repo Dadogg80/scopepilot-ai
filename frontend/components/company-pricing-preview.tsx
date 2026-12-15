@@ -15,12 +15,13 @@ const INITIAL: ProposedRecord[] = [
   { key: "rateCard.roles.1.currency", value: "NOK", sourceReference: "Synthetic example" },
 ];
 
-export function CompanyPricingPreview({ initialRecords = INITIAL, evidence: initialEvidence, liveTestEnabled = false, resourceCostEnabled = false, setupCostChatEnabled = false }: {
+export function CompanyPricingPreview({ initialRecords = INITIAL, evidence: initialEvidence, liveTestEnabled = false, resourceCostEnabled = false, setupCostChatEnabled = false, setupCostSaveEnabled = false }: {
   initialRecords?: ProposedRecord[];
   evidence?: SetupV5PreviewEvidence;
   liveTestEnabled?: boolean;
   resourceCostEnabled?: boolean;
   setupCostChatEnabled?: boolean;
+  setupCostSaveEnabled?: boolean;
 }) {
   const [evidence, setEvidence] = useState(initialEvidence);
   const [live, setLive] = useState(false);
@@ -89,7 +90,7 @@ export function CompanyPricingPreview({ initialRecords = INITIAL, evidence: init
           {liveTestEnabled ? "The live test sends only fixed fictional data." : "No setup agent is called."}
         </p>
       </header>
-      {resourceCostEnabled && (setupCostChatEnabled ? <SetupCostConversation /> : <ResourceCostPreview />)}
+      {resourceCostEnabled && (setupCostChatEnabled ? <SetupCostConversation saveEnabled={setupCostSaveEnabled} /> : <ResourceCostPreview />)}
       {liveTestEnabled && <section className="card grid gap-2">
         <h2>Test the live Setup agent</h2>
         <p className="help">Uses a fixed example and replaces this temporary preview if successful. Your edits are not sent.</p>

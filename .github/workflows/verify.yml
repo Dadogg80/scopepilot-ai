@@ -3,8 +3,61 @@ on: [pull_request, push, workflow_dispatch]
 permissions:
   contents: read
 jobs:
-  backend:
+  release_scope:
+    name: Detect Azure backend changes
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      actions: read
+    outputs:
+      azure: ${{ steps.changes.outputs.azure }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - id: changes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PR_BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          result=true
+          if [[ "$GITHUB_EVENT_NAME" == "pull_request" && -n "$PR_BASE" ]]; then
+            result=$(python3 scripts/azure_release_scope.py "$PR_BASE" "$GITHUB_SHA")
+          elif [[ "$GITHUB_EVENT_NAME" == "push" && "$GITHUB_REF" == "refs/heads/main" ]]; then
+            # Compare with a verified Azure rollout, not the previous Git push:
+            # a failed or skipped rollout does not advance this baseline.
+            runs=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/verify.yml/runs?branch=main&event=push&status=success&per_page=20" \
+              --jq '.workflow_runs[] | [.id, .head_sha] | @tsv' || true)
+            while IFS=$'\t' read -r run sha; do
+              [[ "$run" =~ ^[0-9]+$ && "$sha" =~ ^[0-9a-f]{40}$ && "$sha" != "$GITHUB_SHA" ]] || continue
+              git merge-base --is-ancestor "$sha" "$GITHUB_SHA" || continue
+              verified=$(gh api "repos/$GITHUB_REPOSITORY/actions/runs/$run/jobs?filter=latest" \
+                --jq '[.jobs[] | select(.name=="Deploy Azure backend" and .conclusion=="success") | .steps[] | select(.name=="Controlled single-writer deployment" and .conclusion=="success")] | length' || true)
+              if [[ "$verified" == "1" ]]; then
+                result=$(python3 scripts/azure_release_scope.py "$sha" "$GITHUB_SHA")
+                echo "Compared Azure build inputs against verified deployment ${sha:0:12}."
+                break
+              fi
+            done <<< "$runs"
+          fi
+          echo "azure=$result" >> "$GITHUB_OUTPUT"
+  backend:
+    needs: release_scope
+    runs-on: ubuntu-latest
+    services:
+      setup-postgres:
+        image: postgres:17-alpine
+        env:
+          POSTGRES_DB: setup_test
+          POSTGRES_HOST_AUTH_METHOD: trust
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres -d setup_test"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 12
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -13,7 +66,10 @@ jobs:
           cache: pip
       - run: pip install -r requirements.txt
       - run: python -m pytest backend/tests
-      - run: docker build -t scopepilot-api:test .
+        env:
+          SCOPEPILOT_TEST_PG: postgresql://postgres@127.0.0.1:5432/setup_test
+      - if: needs.release_scope.outputs.azure == 'true'
+        run: docker build -t scopepilot-api:test .
   frontend:
     runs-on: ubuntu-latest
     defaults:
@@ -32,12 +88,13 @@ jobs:
       - run: npm run build
   deploy_azure:
     name: Deploy Azure backend
-    needs: [backend, frontend]
+    needs: [release_scope, backend, frontend]
     if: >-
       github.repository == 'Dadogg80/scopepilot-ai' &&
       github.ref == 'refs/heads/main' &&
       (github.event_name == 'push' || github.event_name == 'workflow_dispatch') &&
-      vars.AZURE_DEPLOY_ENABLED == 'true'
+      vars.AZURE_DEPLOY_ENABLED == 'true' &&
+      needs.release_scope.outputs.azure == 'true'
     runs-on: ubuntu-latest
     timeout-minutes: 40
     environment: azure-production

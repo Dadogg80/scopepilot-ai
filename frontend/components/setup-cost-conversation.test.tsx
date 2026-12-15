@@ -46,3 +46,48 @@ test("does not forward a question with amounts", () => {
   expect(screen.getByRole("alert").textContent).toContain("Enter amounts only");
   expect(fetcher).not.toHaveBeenCalled();
 });
+
+test("reviews the complete resource profile before an explicit, idempotent save", async () => {
+  let draft: Record<string, unknown>;
+  let resource: Record<string, unknown>;
+  const request = vi.spyOn(globalThis, "fetch").mockImplementation(async (path, opts) => {
+    if (path === "/api/setup/resource-cost/preview") {
+      return Response.json({ currency: "NOK", saved: false, average_monthly_cost: "123.45", annual_cost: "1481.40" });
+    }
+    if (path === "/api/setup/resources/review") {
+      draft = JSON.parse(String(opts?.body));
+      resource = (draft.resources as Record<string, unknown>[])[0];
+      expect(resource).toMatchObject({ label: "Tester A", roles: ["tester"], weekly_hours: "40",
+        cost: { kind: "contractor", currency: "NOK", monthly_cost: "123.45" } });
+      return Response.json({ approval_id: draft.approval_id, saved: false, review_token: "a".repeat(64),
+        resources: [{ ...resource, average_monthly_cost: "123.45", annual_cost: "1481.40", weekly_hours: "40.00" }],
+        details: [{ annual_components: { contractor_invoice: "1481.40" }, assumptions: { monthly_cost: "123.45" } }],
+      });
+    }
+    if (path === "/api/setup/resources/approve") {
+      expect(JSON.parse(String(opts?.body))).toEqual({ draft, review_token: "a".repeat(64), confirmed: true });
+      return Response.json({ approval_id: draft.approval_id, saved: true, count: 1 });
+    }
+    throw new Error("Unexpected request");
+  });
+  const save = vi.spyOn(Storage.prototype, "setItem");
+  render(<SetupCostConversation saveEnabled />);
+  reply("1");
+  reply("Tester A");
+  fireEvent.click(screen.getByRole("checkbox", { name: "Tester" }));
+  fireEvent.click(screen.getByRole("button", { name: "Continue with selected roles" }));
+  reply("40");
+  fireEvent.click(screen.getByRole("button", { name: "Contractor" }));
+  reply("123,45");
+  expect(await screen.findByText(/NOK 123.45 per month on average/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Review all resources" }));
+  const saveButton = await screen.findByRole("button", { name: "Confirm and save resources" }) as HTMLButtonElement;
+  expect(saveButton.disabled).toBe(true);
+  expect(screen.getByText("Tester A: NOK 123.45 per month")).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(2);
+  fireEvent.click(screen.getByRole("checkbox", { name: /I reviewed these resource/ }));
+  fireEvent.click(saveButton);
+  expect(await screen.findByText(/Saved resources: 1/)).toBeTruthy();
+  expect(request).toHaveBeenCalledTimes(3);
+  expect(save).not.toHaveBeenCalled();
+});
