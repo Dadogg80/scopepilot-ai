@@ -35,9 +35,11 @@ from fastapi.middleware.trustedhost import TrustedHostMiddleware
 from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
+from starlette.concurrency import run_in_threadpool
 
 from . import approvals, clarifications, company_pricing, diagnostics, progress, resource_costs, telemetry
 from .agents.foundry_client import describe_error
+from .agents.setup_cost_chat import SetupQuestionInvalid, SetupQuestionUnavailable, explain_setup_question
 from .agents.setup_preview import SetupPreviewBusy, SetupPreviewUnavailable, get_setup_smoke_preview
 from .agents.proposal_discussion import DiscussionUnavailable, discuss_proposal
 from .config import setting
@@ -760,6 +762,27 @@ async def preview_setup_resource_cost(request: Request) -> JSONResponse:
     except resource_costs.ResourceCostInputError as error:
         return JSONResponse({"detail": str(error)}, status_code=422, headers=headers)
     return JSONResponse(result, headers=headers)
+
+
+@app.post("/setup/resource-cost/question")
+async def discuss_setup_cost_question(request: Request) -> JSONResponse:
+    headers = {"Cache-Control": "no-store"}
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 2048:
+            return JSONResponse({"detail": "Setup question is too large."}, status_code=413, headers=headers)
+        body.extend(chunk)
+    try:
+        data = json.loads(body)
+    except (ValueError, RecursionError):
+        return JSONResponse({"detail": "Expected a JSON Setup question."}, status_code=422, headers=headers)
+    try:
+        reply = await run_in_threadpool(explain_setup_question, data)
+    except SetupQuestionInvalid as error:
+        return JSONResponse({"detail": str(error)}, status_code=422, headers=headers)
+    except SetupQuestionUnavailable as error:
+        return JSONResponse({"detail": str(error)}, status_code=503, headers=headers)
+    return JSONResponse({"reply": reply}, headers=headers)
 
 
 @app.get("/diagnostics")
