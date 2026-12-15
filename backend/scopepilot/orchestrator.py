@@ -177,6 +177,76 @@ def _restore_unaffected_work(
     return restored
 
 
+def _reconcile_clarification_scope(scope: dict, context: dict) -> tuple[dict, list[str]]:
+    """Keep prior scope unless a submitted answer is traceable to a change."""
+    previous = context.get("previous_scope_interpretation") or {}
+    answers = {item["clarification_id"]: item for item in context["submitted_customer_answers"]}
+    answered_sources = set(answers)
+    complete_sources = {key for key, answer in answers.items() if answer.get("complete")}
+    for record in context.get("previous_customer_questions_and_answers", []):
+        if record.get("id") not in answers:
+            continue
+        sources = {source["agent_id"] for source in record.get("sources", []) if source.get("agent_id")}
+        answered_sources.update(sources)
+        if answers[record["id"]].get("complete"):
+            complete_sources.update(sources)
+
+    revised = copy.deepcopy(scope)
+    notes = []
+    unattributed_addition = False
+    for field in ("functional_requirements", "non_functional_requirements", "assumptions"):
+        prior = previous.get(field, [])
+        current = revised.get(field, [])
+        prior_ids = [row.get("id") for row in prior]
+        current_ids = [row.get("id") for row in current]
+        if (None in prior_ids or None in current_ids or len(set(prior_ids)) != len(prior_ids)
+                or len(set(current_ids)) != len(current_ids)):
+            raise AgentError("Cannot reconcile a clarification revision with missing or duplicate scope IDs.")
+        current_by_id = {row["id"]: row for row in current}
+        merged = []
+        for old in prior:
+            new = current_by_id.get(old["id"])
+            if new is None:
+                if field == "assumptions" and complete_sources.intersection(old.get("source_item_ids", [])):
+                    continue
+                merged.append(copy.deepcopy(old))
+                notes.append(f"Revision restored omitted {field} item {old['id']}.")
+            elif new == old or answered_sources.intersection(new.get("source_item_ids", [])):
+                merged.append(new)
+            else:
+                merged.append(copy.deepcopy(old))
+                notes.append(f"Revision retained unattributed {field} item {old['id']}.")
+        for new in current:
+            if new["id"] not in prior_ids:
+                if answered_sources.intersection(new.get("source_item_ids", [])):
+                    merged.append(new)
+                else:
+                    unattributed_addition = True
+                    notes.append(f"Revision omitted unattributed new {field} item {new['id']}.")
+        revised[field] = merged
+    requirement_ids = [
+        row["id"] for field in ("functional_requirements", "non_functional_requirements")
+        for row in revised[field]
+    ]
+    if len(set(requirement_ids)) != len(requirement_ids):
+        raise AgentError("Cannot reconcile a clarification revision with duplicate requirement IDs.")
+    old_exclusions = previous.get("out_of_scope", [])
+    new_exclusions = [item for item in revised.get("out_of_scope", []) if item not in old_exclusions]
+    excluded_sources = {source for item in new_exclusions for source in item.get("source_item_ids", [])}
+    requirements = revised["functional_requirements"] + revised["non_functional_requirements"]
+    if any(excluded_sources.intersection(item.get("source_item_ids", [])) for item in requirements):
+        revised["status"] = "blocked"
+        revised["blocking_reasons"] = [
+            "A clarification conflicts with a retained requirement and an exclusion. Review the product scope."
+        ]
+    elif unattributed_addition:
+        revised["status"] = "blocked"
+        revised["blocking_reasons"] = [
+            "A clarification introduced scope or an assumption without a traceable answer. Review the product scope."
+        ]
+    return revised, notes
+
+
 def _run_steps(
     transcript: str,
     market: str,
@@ -218,6 +288,17 @@ def _run_steps(
             executed,
             reused,
         )
+    if revision_context.get("clarification_only_revision"):
+        revision_context = {
+            **revision_context,
+            "clarification_revision_instruction": (
+                "Revise the previous scope incrementally. Preserve unchanged requirement and assumption IDs "
+                "and contents. Only change items affected by submitted answers; include the answered question's "
+                "source agent ID in source_item_ids for each changed or new item. Remove a resolved assumption "
+                "only when its existing source_item_ids identify a completely answered question. "
+                "If a proposed scope change is uncertain, raise a blocking question instead."
+            ),
+        }
     scope_input = {"meeting_intelligence": meeting, "revision_context": revision_context} if revision_context else meeting
     scope = _cached_agent(
         "scope_requirements",
@@ -230,7 +311,11 @@ def _run_steps(
         reused,
     )
 
-    scope, overrides = apply_adr_066(scope)
+    overrides = []
+    if revision_context.get("clarification_only_revision") and revision_context.get("previous_scope_interpretation"):
+        scope, overrides = _reconcile_clarification_scope(scope, revision_context)
+    scope, adr_overrides = apply_adr_066(scope)
+    overrides += adr_overrides
     scope, deferred = move_deferred_requirements(scope)
     overrides = overrides + deferred
     status = scope.get("status")

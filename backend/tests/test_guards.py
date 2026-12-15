@@ -135,3 +135,92 @@ def test_scope_revision_reuses_the_meeting_and_blocks_unapplied_requirements(mon
     assert "exact confirmed addition" in run["blocking_reasons"][0]
     assert "estimation" not in run and "proposal" not in run
     assert len(run["reused_agents"]) == 1
+
+
+def test_volume_answer_preserves_unrelated_scope_and_updates_only_linked_assumptions(monkeypatch, four_steps):
+    requirements = [
+        {"id": "FR-1", "text": "Register bookings.", "priority": "must", "source_item_ids": ["REQ-1"]},
+        {"id": "FR-2", "text": "Cancel bookings.", "priority": "must", "source_item_ids": ["REQ-2"]},
+    ]
+    assumptions = [
+        {"id": "A-1", "text": "Assume 100 users.", "requires_approval": True, "source_item_ids": ["SOQ-1"]},
+        {"id": "A-2", "text": "Staff use a web browser.", "requires_approval": True, "source_item_ids": ["REQ-1"]},
+        {"id": "A-3", "text": "English interface.", "requires_approval": True, "source_item_ids": ["REQ-2"]},
+    ]
+    scope = {
+        "status": "ready", "functional_requirements": requirements,
+        "non_functional_requirements": [], "assumptions": assumptions,
+    }
+    revised = {
+        "status": "ready", "functional_requirements": [requirements[0]],
+        "non_functional_requirements": [],
+        "assumptions": [
+            {**assumptions[0], "text": "Plan for 500 users."},
+            {**assumptions[1], "text": "Staff use a mobile app."},
+        ],
+    }
+    context = {
+        "previous_scope_interpretation": scope,
+        "submitted_customer_answers": [{"clarification_id": "cl-1", "answer": "500 users", "complete": True}],
+        "previous_customer_questions_and_answers": [
+            {"id": "cl-1", "question": "What is the expected number of users?",
+             "sources": [{"agent_id": "SOQ-1"}]}
+        ],
+        "clarification_only_revision": True,
+    }
+
+    def agent(name, content):
+        if name == "scope-requirements-agent":
+            return revised
+        if name == "estimation-agent":
+            return {"tasks": []}
+        return {}
+
+    monkeypatch.setattr(orchestrator, "call_agent", agent)
+    result = orchestrator.run_chain("Synthetic meeting", revision_context=context)
+    actual = result["scope_requirements"]
+    assert actual["functional_requirements"] == requirements
+    assert actual["assumptions"] == [{**assumptions[0], "text": "Plan for 500 users."}, *assumptions[1:]]
+    assert scope["assumptions"] == assumptions
+
+
+@pytest.mark.parametrize("complete", [True, False])
+def test_only_a_complete_answer_can_remove_a_linked_assumption(complete):
+    assumption = {"id": "A-1", "text": "Assume 100 users.", "source_item_ids": ["SOQ-1"]}
+    context = {
+        "previous_scope_interpretation": {"assumptions": [assumption]},
+        "submitted_customer_answers": [{"clarification_id": "cl-1", "complete": complete}],
+        "previous_customer_questions_and_answers": [{"id": "cl-1", "sources": [{"agent_id": "SOQ-1"}]}],
+    }
+    scope, _ = orchestrator._reconcile_clarification_scope({"assumptions": []}, context)
+    assert scope["assumptions"] == ([] if complete else [assumption])
+
+
+def test_conflicting_new_exclusion_blocks_instead_of_silently_restoring_scope():
+    requirement = {"id": "FR-1", "text": "Register bookings.", "source_item_ids": ["REQ-1"]}
+    context = {
+        "previous_scope_interpretation": {"functional_requirements": [requirement]},
+        "submitted_customer_answers": [{"clarification_id": "cl-1", "complete": True}],
+    }
+    scope, _ = orchestrator._reconcile_clarification_scope(
+        {"status": "ready", "functional_requirements": [],
+         "out_of_scope": [{"id": "OOS-1", "text": "No bookings.", "source_item_ids": ["REQ-1"]}]},
+        context,
+    )
+    assert scope["status"] == "blocked"
+    assert "conflicts" in scope["blocking_reasons"][0]
+
+
+def test_unattributed_new_scope_blocks_instead_of_disappearing():
+    context = {
+        "previous_scope_interpretation": {"functional_requirements": []},
+        "submitted_customer_answers": [{"clarification_id": "cl-1", "complete": True}],
+    }
+    scope, _ = orchestrator._reconcile_clarification_scope(
+        {"status": "ready", "functional_requirements": [
+            {"id": "FR-1", "text": "Add payments.", "source_item_ids": ["REQ-1"]},
+        ]},
+        context,
+    )
+    assert scope["status"] == "blocked"
+    assert "without a traceable answer" in scope["blocking_reasons"][0]
