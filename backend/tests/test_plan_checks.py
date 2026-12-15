@@ -59,6 +59,34 @@ def test_overlapping_assignments_share_the_same_hours():
     assert any("60 h planned" in problem for problem in check(plan, tasks))
 
 
+@pytest.mark.parametrize("hours, over_by", [(8, None), (10, "2.00")])
+def test_one_profile_shares_capacity_across_roles_and_project_bookings(hours, over_by):
+    week = ("2027-01-25", "2027-01-29")
+    # Project A has 32 h this week. The caller supplies this as an 80% booking.
+    # Project B requests work in the same person's second professional role.
+    person = {
+        "id": "synthetic-person",
+        "roles": ["senior", "tester"],
+        "weeklyHours": 40,
+        "holidays": [],
+        "bookings": [{"from": week[0], "to": week[1], "percent": 80}],
+    }
+    team = {"weeklyHours": 37.5, "people": [person]}
+    plan = {
+        "assignments": [assign("PROJ-B", person["id"], hours, *week)],
+        "hours_per_person": [{"person_id": person["id"], "hours": hours}],
+    }
+    problems = check_plan(plan, {"tasks": [task("PROJ-B", "tester", hours)]}, team, START)
+    if over_by is None:
+        assert problems == []
+    else:
+        assert len(problems) == 1
+        assert "only 8.00 h free" in problems[0]
+        assert f"overbooked by {over_by} h" in problems[0]
+    wrong_role = check_plan(plan, {"tasks": [task("PROJ-B", "designer", hours)]}, team, START)
+    assert any("needs role designer" in problem for problem in wrong_role)
+
+
 def test_hours_per_person_must_match():
     plan = [assign("T-1", "md-01", 24, "2027-01-25", "2027-01-29")]
     problems = check(plan, [task("T-1", "mid", 24)], reported={"md-01": 30})
