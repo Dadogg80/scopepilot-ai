@@ -17,8 +17,8 @@ async function apiKey() {
 }
 
 // Exact paths only: a diagnostics check is never chosen by the caller, so there are no IDs here.
-const readRoutes = /^\/(?:runs(?:\/[\da-f-]{36}(?:\/(?:proposal|contract|implementation-checklist))?)?|diagnostics)$/i;
-const writeRoutes = /^\/(?:transcriptions|runs(?:\/[\da-f-]{36}\/(?:retry|revalidate-proposal|approval|contract|visibility|proposal-discussion|proposal-revision-preview|proposal-revision|scope-revision-preview|scope-revision))?|diagnostics\/deep|setup\/(?:company-pricing\/test|resource-cost\/(?:preview|question)))$/i;
+const readRoutes = /^\/(?:runs(?:\/[\da-f-]{36}(?:\/(?:proposal|contract|implementation-checklist))?)?|diagnostics|setup\/resources)$/i;
+const writeRoutes = /^\/(?:transcriptions|runs(?:\/[\da-f-]{36}\/(?:retry|revalidate-proposal|approval|contract|visibility|proposal-discussion|proposal-revision-preview|proposal-revision|scope-revision-preview|scope-revision))?|diagnostics\/deep|setup\/(?:company-pricing\/test|resource-cost\/(?:preview|question)|resources\/(?:review|approve)))$/i;
 const UUID = /^[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}$/;
 const RETRY_ROUTE = /^\/runs\/[0-9a-f]{8}-(?:[0-9a-f]{4}-){3}[0-9a-f]{12}\/retry$/;
 const diagnosticsRoutes = new Set(["/diagnostics", "/diagnostics/deep"]);
@@ -90,6 +90,15 @@ async function proxy(request: Request) {
     const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
     if (!origin || !request.body || contentType !== "application/json") {
       return error(403, "Send a JSON cost preview from the configured dashboard origin.");
+    }
+  }
+  if (["/setup/resources", "/setup/resources/review", "/setup/resources/approve"].includes(path.toLowerCase())) {
+    if (process.env.SETUP_COST_SAVE !== "1" || process.env.SETUP_COST_CHAT !== "1" || process.env.SETUP_RESOURCE_COST_PREVIEW !== "1") {
+      return error(404, "Unknown API route.");
+    }
+    const contentType = request.headers.get("content-type")?.split(";")[0].trim().toLowerCase();
+    if (post && (!origin || !request.body || contentType !== "application/json")) {
+      return error(403, "Send a JSON resource request from the configured dashboard origin.");
     }
   }
   const supportsIdempotencyKey = post && (path === "/runs" || RETRY_ROUTE.test(path));

@@ -13,7 +13,7 @@ from ..config import setting
 from ..credentials import azure_credential
 
 STEPS = frozenset({
-    "count", "kind", "gross_monthly_pay", "annual_vacation_salary_deduction",
+    "count", "label", "roles", "capacity", "kind", "gross_monthly_pay", "annual_vacation_salary_deduction",
     "annual_holiday_pay_basis", "holiday_pay_percent", "employer_contribution_percent",
     "annual_pension_cost", "annual_insurance_cost", "annual_other_cost", "monthly_cost", "review",
 })

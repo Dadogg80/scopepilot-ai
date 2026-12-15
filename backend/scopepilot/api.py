@@ -37,7 +37,7 @@ from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import approvals, clarifications, company_pricing, diagnostics, progress, resource_costs, telemetry
+from . import approvals, clarifications, company_pricing, diagnostics, progress, resource_costs, setup_resource_store, telemetry
 from .agents.foundry_client import describe_error
 from .agents.setup_cost_chat import SetupQuestionInvalid, SetupQuestionUnavailable, explain_setup_question
 from .agents.setup_preview import SetupPreviewBusy, SetupPreviewUnavailable, get_setup_smoke_preview
@@ -783,6 +783,52 @@ async def discuss_setup_cost_question(request: Request) -> JSONResponse:
     except SetupQuestionUnavailable as error:
         return JSONResponse({"detail": str(error)}, status_code=503, headers=headers)
     return JSONResponse({"reply": reply}, headers=headers)
+
+
+async def _setup_resource_request(request: Request, *, approval: bool) -> JSONResponse:
+    headers = {"Cache-Control": "no-store"}
+    if setting("SETUP_COST_SAVE") != "1":
+        return JSONResponse({"detail": "Setup saving is disabled."}, status_code=404, headers=headers)
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 32768:
+            return JSONResponse({"detail": "The Setup batch is too large."}, status_code=413, headers=headers)
+        body.extend(chunk)
+    try:
+        data = json.loads(body)
+    except (ValueError, RecursionError):
+        return JSONResponse({"detail": "Expected a JSON Setup batch."}, status_code=422, headers=headers)
+    try:
+        operation = setup_resource_store.save_batch if approval else setup_resource_store.prepare_batch
+        result = await run_in_threadpool(operation, data, API_KEY)
+    except setup_resource_store.ResourceSetupInvalid as error:
+        return JSONResponse({"detail": str(error)}, status_code=422, headers=headers)
+    except setup_resource_store.ResourceSetupConflict as error:
+        return JSONResponse({"detail": str(error)}, status_code=409, headers=headers)
+    except setup_resource_store.ResourceSetupUnavailable as error:
+        return JSONResponse({"detail": str(error)}, status_code=503, headers=headers)
+    return JSONResponse(result, headers=headers)
+
+
+@app.post("/setup/resources/review")
+async def review_setup_resources(request: Request) -> JSONResponse:
+    return await _setup_resource_request(request, approval=False)
+
+
+@app.post("/setup/resources/approve")
+async def approve_setup_resources(request: Request) -> JSONResponse:
+    return await _setup_resource_request(request, approval=True)
+
+
+@app.get("/setup/resources")
+def list_setup_resources() -> JSONResponse:
+    headers = {"Cache-Control": "no-store"}
+    if setting("SETUP_COST_SAVE") != "1":
+        return JSONResponse({"detail": "Setup saving is disabled."}, status_code=404, headers=headers)
+    try:
+        return JSONResponse(setup_resource_store.saved_resources(), headers=headers)
+    except setup_resource_store.ResourceSetupUnavailable as error:
+        return JSONResponse({"detail": str(error)}, status_code=503, headers=headers)
 
 
 @app.get("/diagnostics")
