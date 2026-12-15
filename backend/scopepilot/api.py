@@ -309,7 +309,16 @@ def _revision_context(
 ) -> dict:
     if not parent_run_id:
         return {}
-    history = _lineage_states(lineage_id)
+    by_id = {item["id"]: item for item in _lineage_states(lineage_id)}
+    history = []
+    seen = set()
+    current_id = parent_run_id
+    while current_id in by_id and current_id not in seen:
+        seen.add(current_id)
+        ancestor = by_id[current_id]
+        history.append(ancestor)
+        current_id = ancestor.get("parent_run_id")
+    history.reverse()
     completed = [item for item in history if isinstance(item.get("result"), dict)]
     if not completed:
         original = history[0] if history else {}
@@ -531,7 +540,8 @@ def _execute(state: dict, transcript: str, audio: Path | None, options: dict, li
             submitted_complete = {
                 item["clarification_id"] for item in submitted_answers if item.get("complete") is True
             }
-            for record_id in submitted_complete:
+            eligible = submitted_complete | set(result.get("verified_volume_answer_ids", []))
+            for record_id in sorted(eligible - set(result.get("unapplied_clarification_ids", []))):
                 record = next((item for item in records if item["id"] == record_id), None)
                 if record and record["status"] == "answered":
                     emitted = any(source.get("run_id") == state["id"] for source in record["sources"])

@@ -272,3 +272,80 @@ def test_unattributed_new_scope_blocks_instead_of_disappearing():
     )
     assert scope["status"] == "blocked"
     assert "without a traceable answer" in scope["blocking_reasons"][0]
+
+
+@pytest.mark.parametrize(
+    ("requirement", "overview", "status"),
+    [
+        ("Size for 10 concurrent active users and 30 customer meetings per month.",
+         "Plan for 500 concurrent users and 250 monthly meetings.", "blocked"),
+        ("Allow users to book a meeting.", "Plan for 500 concurrent users and 250 monthly meetings.", "blocked"),
+        ("Size for 500 concurrent active users and 250 customer meetings per month.",
+         "Plan for 10 concurrent users and 30 monthly meetings.", "blocked"),
+        ("Size for 500 concurrent active users and 250 customer meetings per month.",
+         "Plan for 500 concurrent users and 250 monthly meetings.", "ready"),
+    ],
+)
+def test_confirmed_volume_must_reach_requirements_before_estimation(monkeypatch, four_steps, requirement, overview, status):
+    old = {"id": "NFR-1", "text": "Dimension the service after the customer clarifies usage.", "source_item_ids": ["SOQ-1"]}
+    unrelated = {"id": "FR-2", "text": "Allow cancellation.", "source_item_ids": ["REQ-2"]}
+    exclusion = {"id": "OOS-1", "text": "No native app.", "source_item_ids": ["EX-1"]}
+    context = {
+        "clarification_only_revision": True,
+        "previous_scope_interpretation": {
+            "non_functional_requirements": [old], "functional_requirements": [unrelated],
+            "out_of_scope": [exclusion],
+        },
+        "submitted_customer_answers": [{
+            "clarification_id": "cl-1", "complete": True,
+            "answer": "Opptil 500 samtidige aktive brukere og 250 kundemøter per måned.",
+        }],
+        "previous_customer_questions_and_answers": [
+            {"id": "cl-1", "category": "volume", "sources": [{"agent_id": "SOQ-1"}]},
+        ],
+    }
+    calls = []
+
+    def agent(name, content):
+        calls.append(name)
+        if name == "scope-requirements-agent":
+            assert content["revision_context"]["confirmed_volume_answers"] == [
+                {"clarification_id": "cl-1", "concurrent_users": 500, "monthly_meetings": 250}
+            ]
+            return {"status": "ready", "project_overview": overview,
+                    "non_functional_requirements": [{**old, "text": requirement}]}
+        return {"tasks": []} if name == "estimation-agent" else {}
+
+    monkeypatch.setattr(orchestrator, "call_agent", agent)
+    result = orchestrator.run_chain("Synthetic meeting", revision_context=context)
+    assert result["status"] == status
+    assert result["scope_requirements"]["functional_requirements"] == [unrelated]
+    assert result["scope_requirements"]["out_of_scope"] == [exclusion]
+    assert ("estimation-agent" in calls) == (status == "ready")
+    if status == "blocked":
+        assert result["unapplied_clarification_ids"] == ["cl-1"]
+        assert any("Confirmed volume and project scope disagree" in reason for reason in result["blocking_reasons"])
+
+
+def test_ambiguous_or_partial_volume_is_not_promoted_to_a_confirmed_count():
+    from scopepilot.volume_answers import confirmed_volumes
+
+    context = {
+        "previous_customer_questions_and_answers": [{"id": "q", "category": "volume"}],
+        "submitted_customer_answers": [{"clarification_id": "q", "complete": True,
+                                        "answer": "100–500 concurrent users and 1200 registered users."}],
+    }
+    assert confirmed_volumes(context) == []
+    context["submitted_customer_answers"][0].update(answer="500 concurrent users", complete=False)
+    assert confirmed_volumes(context) == []
+
+
+def test_confirmed_volume_survives_a_retry_but_is_not_reused_after_reopening():
+    from scopepilot.volume_answers import confirmed_volumes
+
+    record = {"id": "q", "category": "volume", "status": "answered",
+              "answers": [{"text": "500 concurrent users", "complete": True}]}
+    context = {"previous_customer_questions_and_answers": [record]}
+    assert confirmed_volumes(context) == [{"clarification_id": "q", "concurrent_users": 500}]
+    record["status"] = "reopened"
+    assert confirmed_volumes(context) == []

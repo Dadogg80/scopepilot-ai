@@ -1236,3 +1236,26 @@ def test_scope_recovery_does_not_allow_amount_or_pricing_failures():
     state = {"status": "blocked", "input": {"scope_change": {"base_run_id": "base", "requirement": requirement}},
              "result": result}
     assert not api._has_recheckable_proposal(state)
+
+
+def test_revision_context_uses_selected_parent_not_a_newer_sibling(monkeypatch):
+    def state(run_id, parent_id, requirement):
+        return {
+            "id": run_id,
+            "parent_run_id": parent_id,
+            "input": {"transcript": "Synthetic notes"},
+            "result": {
+                "meeting_intelligence": {"decisions": [{"id": "D1", "text": requirement}]},
+                "scope_requirements": {"functional_requirements": [{"id": "FR1", "text": requirement}]},
+            },
+        }
+
+    original = state("original", None, "Preserve manual exports.")
+    selected = state("selected", "original", "Support browser access.")
+    sibling = state("sibling", "original", "Newer unrelated draft.")
+    monkeypatch.setattr(api, "_lineage_states", lambda _lineage: [original, selected, sibling])
+    context = api._revision_context("lineage", "selected", [], [])
+    assert context["previous_scope_interpretation"] == selected["result"]["scope_requirements"]
+    assert [item["text"] for item in context["previous_decisions"]] == [
+        "Preserve manual exports.", "Support browser access.",
+    ]
