@@ -19,6 +19,10 @@ Scope: synthetic ScopePilot V2 discovery to contract, and prompt/response contra
 4. Make resource scheduling reject or reallocate overbooked assignments such as 44 hours in a 37.5-hour week before Proposal. Expose the failed constraint in the blocking message.
 5. Rerun through approved test offer, version-bound acceptance and a reopened contract, without outbound email. Test the editable email draft and explicit-send behavior separately.
 
+### Public draft recovery (code change; production verification pending)
+
+Project recognised product descriptions into customer wording without editing the internal scope, dropping exclusions, or relaxing the disclosure guard. Scope text carrying supplier amounts or otherwise unrecognised disclosures remains subject to the same blocking rules. When the first draft was blocked only by wording and the saved estimate, pricing and resource plan are available, the owner can rebuild from that public basis without an agent call. The original draft and run remain unchanged. The recovered draft still goes through disclosure and manual approval; a contract can only be built from the approved version. This path uses the saved amount and currency, never a converted or relabelled amount. The calculator now uses the currency declared by the matching rate card, cost base and team data. The configured data still uses EUR; producing a native NOK quote requires a separately configured pricing basis.
+
 ## V2 agents not wired to the app
 
 Created and verified in the existing `scopepilot-ai` Foundry project: `setup-agent` v2, `team-resource-agent` v1 and `technical-knowledge-agent` v1. They use the existing `gpt-4.1-mini` deployment, temperature 0 and individual strict JSON response schemas. They have no connected tools, no authoritative writes and no automatic approval. The agent-creation wizard requested new model quota; the supported Foundry API created the last two agents against the existing deployment without provisioning another model. No application wiring was added, and none of the three agents is part of the eight-step runtime test.

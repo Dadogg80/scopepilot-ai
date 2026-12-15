@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from scopepilot import orchestrator
+from scopepilot import mockdata, orchestrator
 from scopepilot.agents import foundry_client
 from scopepilot.guards import apply_financial_flags
 from scopepilot.pricing_tool import MARKETS, price_estimate
@@ -47,6 +47,28 @@ def test_golden_estimate_gives_the_golden_price():
 def test_every_market_in_the_tool_has_a_rate_card():
     for market in MARKETS:
         price_estimate(GOLDEN, market)
+
+
+def test_native_test_rate_card_currency_reaches_the_quote(monkeypatch):
+    source = mockdata._load
+
+    def fixture_data(name):
+        data = source(name)
+        if "currency" in data:
+            # A separate synthetic pricing basis denominated in NOK; no FX step.
+            data["currency"] = "NOK"
+        return data
+
+    monkeypatch.setattr(mockdata, "_load", fixture_data)
+    assert price_estimate(GOLDEN, "NO-UK")["currency"] == "NOK"
+
+
+def test_cost_and_customer_rates_cannot_be_combined_across_currencies(monkeypatch):
+    source = mockdata._load
+    monkeypatch.setattr(mockdata, "_load", lambda name: {**source(name), "currency": "NOK"}
+                        if name == "rate-cards.json" else source(name))
+    with pytest.raises(ValueError, match="must use the same currency"):
+        price_estimate(GOLDEN, "NO-UK")
 
 
 class FakeClient:

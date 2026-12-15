@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import re
 from decimal import Decimal
 from pathlib import Path
 
@@ -41,6 +42,16 @@ def company_profile() -> dict:
     """Company details and default terms; COMPANY_PROFILE in .env can point to a private file."""
     path = Path(setting("COMPANY_PROFILE") or MOCKDATA_DIR / "company-profile.json")
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def pricing_currency() -> str:
+    """Return the currency actually configured for the numeric pricing basis."""
+    currency = _load("rate-cards.json").get("currency")
+    if not isinstance(currency, str) or not re.fullmatch(r"[A-Z]{3}", currency):
+        raise ValueError("The rate card must declare a valid currency code")
+    if any(_load(name).get("currency") != currency for name in ("cost-bases.json", "team.json")):
+        raise ValueError("Rate card, cost base and team must use the same currency")
+    return currency
 
 
 def cost_rates(market: str = "ES-IT") -> dict[str, Decimal]:

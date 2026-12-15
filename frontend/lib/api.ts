@@ -111,6 +111,7 @@ export type Run = {
   has_contract_draft?: boolean;
   can_revalidate_proposal?: boolean;
   can_rebuild_scope_proposal?: boolean;
+  can_rebuild_public_proposal?: boolean;
   proposal_rechecked_from?: string;
   id: string;
   status: string;

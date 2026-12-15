@@ -802,7 +802,7 @@ def test_visibility_changes_preserve_run_and_proposal(client):
         assert client.get(f"/runs/{run_id}/proposal").json() == proposal
 
 
-def _saved_wording_block(client, monkeypatch, *, summary=None, blocker=None, expired=False):
+def _saved_wording_block(client, monkeypatch, *, summary=None, blocker=None, expired=False, rebuild_scope=None):
     from datetime import datetime, timedelta, timezone
     from test_proposal import PRICING, draft
     from scopepilot.proposal import build_dto
@@ -814,13 +814,15 @@ def _saved_wording_block(client, monkeypatch, *, summary=None, blocker=None, exp
         ],
         "assumptions": [],
     }
+    if rebuild_scope is not None:
+        scope = rebuild_scope
 
     def blocked_chain(transcript, run_id, **options):
         day = datetime.now(timezone.utc).date()
         quote_date = day - timedelta(days=60) if expired else day
         basis = build_dto(scope, None, PRICING, project_name="Synthetic portal",
                           customer_name="Example buyer", today=quote_date)
-        return {
+        result = {
             "run_id": run_id, "status": "blocked", "scope_requirements": scope,
             "financial": {"pricing": PRICING, "assessment": {}}, "risk_quality": {"findings": []},
             "proposal": {"status": "blocked", "problems": [reason], "draft": draft(
@@ -829,6 +831,10 @@ def _saved_wording_block(client, monkeypatch, *, summary=None, blocker=None, exp
             )},
             "blocking_reasons": [f"Proposal: {reason}"],
         }
+        if rebuild_scope is not None:
+            result.update(estimation={"tasks": [{"requirement_ids": ["FR-1"], "hours": 40}]},
+                          resource_plan={"timeline": {}})
+        return result
 
     monkeypatch.setattr(api, "run_chain", blocked_chain)
     run_id = start(client, customer_name="Example buyer", project_name="Synthetic portal", transcript="Synthetic notes").json()["run_id"]
@@ -857,6 +863,49 @@ def test_recheck_saved_proposal_creates_only_one_unapproved_revision(client, mon
     assert proposal["approved"] is False and "4048.50" in proposal["document"]
     assert "internal margins" not in proposal["document"]
     assert not (api.RUNS / "approvals" / recovered / "approved.md").exists()
+
+
+def test_rebuild_first_proposal_reuses_the_estimate_and_can_make_a_test_contract(client, monkeypatch):
+    scope = {"functional_requirements": [{"id": "FR-1", "text": "Register project details and show an internal cost overview with traceability."}],
+             "out_of_scope": [{"text": "No internal cost distribution between projects included in this delivery."}]}
+    src = _saved_wording_block(client, monkeypatch, blocker="forbidden wording: 'internal cost'",
+                              summary="Our internal cost is EUR 8000.", rebuild_scope=scope)
+    path = api._state_file(src)
+    raw = path.read_bytes()
+    snapshot = client.get(f"/runs/{src}").json()
+    assert snapshot["can_rebuild_public_proposal"] and not snapshot["can_rebuild_scope_proposal"]
+
+    url = f"/runs/{src}/revalidate-proposal"
+    response = client.post(url)
+    assert response.status_code == 200, response.text
+    recovered = response.json()["run_id"]
+    assert client.post(url).json() == response.json()
+    assert path.read_bytes() == raw
+    recovered_state = client.get(f"/runs/{recovered}").json()
+    assert recovered_state["result"]["estimation"] == snapshot["result"]["estimation"]
+    assert recovered_state["result"]["financial"] == snapshot["result"]["financial"]
+    assert recovered_state["execution_metrics"]["executed"] == 0
+    proposal = client.get(f"/runs/{recovered}/proposal").json()
+    assert proposal["approved"] is False and "restricted financial overview" in proposal["document"]
+    assert "8000" not in proposal["document"]
+    assert client.post(f"/runs/{recovered}/contract", json={}).status_code == 409
+
+    approved = client.post(f"/runs/{recovered}/approval", json={"decision": "approve", "by": "Test owner"})
+    assert approved.status_code == 200, approved.text
+    contract = client.post(f"/runs/{recovered}/contract", json={"customer_org_no": "000000000",
+                                                             "customer_address": "Synthetic Test Street"})
+    assert contract.status_code == 200, contract.text
+    saved = contract.json()["document"]
+    assert "EUR" in saved and "4048.50" in saved
+    assert "Synthetic Test Street" in saved and "8000" not in saved
+    assert client.get(f"/runs/{recovered}/contract").json()["document"] == saved
+
+
+def test_first_proposal_rebuild_still_rejects_private_data_in_saved_scope(client, monkeypatch):
+    scope = {"functional_requirements": [{"id": "FR-1", "text": "Our internal cost is NOK 8000."}]}
+    src = _saved_wording_block(client, monkeypatch, blocker="forbidden wording: 'internal cost'", rebuild_scope=scope)
+    assert client.post(f"/runs/{src}/revalidate-proposal").status_code == 409
+    assert approvals.list_requests(api.RUNS / "approvals") == []
 
 
 @pytest.mark.parametrize("options", [
