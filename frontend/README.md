@@ -24,6 +24,8 @@ Open http://localhost:3000 or http://127.0.0.1:3000. The browser calls same-orig
 
 Run `npm run typecheck` and `npm test` to check the frontend.
 
+The Company & Pricing Setup link in Settings opens a synthetic, in-memory preview. Review checks company details, role sales rates and currency consistency; it does not save settings, call the setup agent or affect estimates. Existing rates retain their currency when the setup currency changes and must be replaced with new amounts.
+
 There is no application login. Locally, both servers listen on 127.0.0.1 only. If deployed, keep Vercel SSO protection enabled; it is an access guard, not application authentication (ADR-061, ADR-074).
 
 ## Origins and hosting (ADR-081)
