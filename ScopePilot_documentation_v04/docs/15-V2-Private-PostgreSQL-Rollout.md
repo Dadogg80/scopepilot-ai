@@ -31,3 +31,8 @@
 - The database can stay private in its existing region. A resource state of Ready does not establish network reachability.
 
 Related: [PostgreSQL private endpoint](https://learn.microsoft.com/en-us/azure/postgresql/network/how-to-networking-servers-deployed-public-access-add-private-endpoint), [Container Apps network setup](https://learn.microsoft.com/azure/container-apps/networking), [PR #38 PostgreSQL handoff](https://github.com/Dadogg80/scopepilot-ai/pull/38).
+
+## Flex Consumption fallback checkpoint
+
+- North Europe also rejected Linux B1: the trial subscription had zero B1 quota. The plan-only attempt left no resources. An empty FC1 plan in Norway East was accepted, and the current production backend still answers separately. A staged function can exercise private DNS and TLS without a production route, database login or data.
+- The [Flex test template](../../infra/azure/setup-flex-probe.bicep) uses the existing FC1 plan, an isolated test storage account, managed identity and anonymous access disabled. It does not use the existing Azure Files share or production credentials. The [probe code](../../infra/azure/flex_probe/) has no HTTP route and only emits a synthetic connection status. Stop the test app after evidence is collected. Approval and storage behavior in the real app are still separate gates.
