@@ -1,6 +1,7 @@
 "use client";
 
 import Link from "next/link";
+import { ResourceCostPreview } from "@/components/resource-cost-preview";
 import { useState, type FormEvent } from "react";
 import { mapSetupAgentV2, type ProposedRecord } from "@/lib/company-pricing-proposal";
 import { prepareSetupV5Preview, type SetupV5PreviewEvidence } from "@/lib/setup-agent-v5";
@@ -13,10 +14,11 @@ const INITIAL: ProposedRecord[] = [
   { key: "rateCard.roles.1.currency", value: "NOK", sourceReference: "Synthetic example" },
 ];
 
-export function CompanyPricingPreview({ initialRecords = INITIAL, evidence: initialEvidence, liveTestEnabled = false }: {
+export function CompanyPricingPreview({ initialRecords = INITIAL, evidence: initialEvidence, liveTestEnabled = false, resourceCostEnabled = false }: {
   initialRecords?: ProposedRecord[];
   evidence?: SetupV5PreviewEvidence;
   liveTestEnabled?: boolean;
+  resourceCostEnabled?: boolean;
 }) {
   const [evidence, setEvidence] = useState(initialEvidence);
   const [live, setLive] = useState(false);
@@ -85,6 +87,7 @@ export function CompanyPricingPreview({ initialRecords = INITIAL, evidence: init
           {liveTestEnabled ? "The live test sends only fixed fictional data." : "No setup agent is called."}
         </p>
       </header>
+      {resourceCostEnabled && <ResourceCostPreview />}
       {liveTestEnabled && <section className="card grid gap-2">
         <h2>Test the live Setup agent</h2>
         <p className="help">Uses a fixed example and replaces this temporary preview if successful. Your edits are not sent.</p>
