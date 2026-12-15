@@ -1,6 +1,6 @@
 import Link from "next/link";
 import type { LineageEntry } from "@/lib/api";
-import { Chip } from "@/components/ui";
+import { historyStatus, versionStatusLabel } from "@/lib/project-navigation";
 import { shortDate } from "@/lib/format";
 
 export function VersionHistory({
@@ -27,7 +27,7 @@ export function VersionHistory({
                 <article className={`rounded-xl border p-4 ${current ? "border-accent" : "border-line"}`}>
                   <div className="flex flex-wrap items-center gap-2">
                     <strong>{entry.proposal_version ? `Version ${entry.proposal_version}` : "Run"}</strong>
-                    <Chip status={entry.approval_status ?? entry.status} />
+                    <span className="text-sm text-muted">{versionStatusLabel(historyStatus(entry, history))}</span>
                     {current && <span className="text-sm font-semibold text-accent">Selected run</span>}
                     <time className="help ml-auto" dateTime={entry.created_at}>{shortDate(entry.created_at)}</time>
                   </div>

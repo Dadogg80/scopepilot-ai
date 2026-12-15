@@ -26,7 +26,7 @@ export function ThemeToggle() {
       type="button"
       aria-pressed={resolvedDark}
       onClick={() => updatePreferences({ theme: resolvedDark ? "light" : "dark" })}
-      className="!bg-white/10 min-h-11 text-sm focus-visible:outline-glow"
+      className="secondary min-h-11 text-sm"
     >
       {resolvedDark ? "Light mode" : "Dark mode"}
     </button>
