@@ -1,0 +1,26 @@
+# V2 private PostgreSQL rollout
+
+**Status:** implementation and isolated verification in progress. The production app still uses its current network and does not write to PostgreSQL. This rollout covers approved Setup profiles only, not project or run migration.
+
+## Status of validation
+
+- Azure What-if rejected a second Container Apps environment in Norway East (regional limit), and rejected a second environment in North Europe (subscription-wide limit). No existing environment was changed or stopped. The App Service option in the template is only a candidate; it requires a dedicated Linux plan and a new validation before deployment.
+- Bicep compilation passed. The backend passed 409 tests with disposable PostgreSQL 17 running locally, including Setup approval, retries, replay conflict rollback and read-back. The managed identity token and TLS arguments were tested with fakes; private Azure DNS, identity login and production persistence remain unverified.
+
+## Sequence
+
+1. Validate [the network template](../../infra/azure/setup-private-network.bicep) against the intended subscription and resource group. Use incremental mode, unused names and non-overlapping CIDRs. It creates a new Consumption environment (or, only when approved, a Linux B1 App Service plan), a runtime subnet, a separate endpoint subnet, a PostgreSQL Private Endpoint and linked private DNS. It does not deploy an app, expose PostgreSQL publicly or change the old environment. Keep budget review separate from live approval.
+2. Deploy an isolated API into the new host (connect the App Service app to the delegated runtime subnet if selected) without mounting the existing runs volume and without production traffic or data. Check that the ordinary PostgreSQL FQDN resolves to the private endpoint and PostgreSQL accepts a TLS connection with hostname and CA verification. Prefer a managed identity created for that runtime, rather than the owner account or a database password. No broad Azure firewall exception.
+3. From an approved operator session on the private network, use an Entra administrator to apply [the Setup migration](../../backend/sql/001_setup_resources.sql). Create the login role bound to the application's Entra object ID using Azure PostgreSQL's Entra role function and grant only database connection, schema usage and select/insert on the two Setup tables. Verify the role cannot create, alter, update or delete Setup records. Do not make the app an Entra administrator and do not print or store OAuth tokens.
+4. On that isolated API enable `SETUP_COST_SAVE=1` and `SETUP_DATABASE_AUTH=managed-identity`; supply `SETUP_DATABASE_HOST`, `SETUP_DATABASE_NAME` and `SETUP_DATABASE_USER` to the backend. Do not configure `SETUP_DATABASE_URL` in this mode. The backend uses its system-assigned identity and acquires a current token per new SQL connection; verified TLS and the default system CA trust bundle are required. Existing local DSN configuration remains supported.
+5. Run a synthetic Setup review, approval, retry, resource read and access-denied test on the isolated deployment. Reopen after restarting the API and confirm the same single row exists. Keep Vercel production unchanged until those checks pass.
+6. At cutover, preserve owner-only Vercel protection and authentication for the backend. Stop and verify the old writer is down before attaching the shared runs volume to the replacement. Test the new backend, switch the production proxy, then verify Setup approve → save → reopen via the real owner entry point. If validation fails, turn saving off, stop the new writer and restore the old deployment and proxy. Never run both writers simultaneously. Do not merge GitHub deployment changes that still target the wrong environment after migration.
+
+## Evidence required before production activation
+
+- Azure template validation and an isolated resource/connection test; local syntax or unit tests alone are not Azure validation.
+- The authenticated owner can approve a fictional resource and reopen it after restart. Unapproved changes, repeated approval and requests without authorisation create no new records.
+- Existing projects remain accessible. No production secrets, recordings, customer data or existing runs were imported to the isolated validation environment.
+- The database can stay private in its existing region. A resource state of Ready does not establish network reachability.
+
+Related: [PostgreSQL private endpoint](https://learn.microsoft.com/en-us/azure/postgresql/network/how-to-networking-servers-deployed-public-access-add-private-endpoint), [Container Apps network setup](https://learn.microsoft.com/azure/container-apps/networking), [PR #38 PostgreSQL handoff](https://github.com/Dadogg80/scopepilot-ai/pull/38).

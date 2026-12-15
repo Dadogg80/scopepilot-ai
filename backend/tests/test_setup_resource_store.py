@@ -2,6 +2,7 @@ from copy import deepcopy
 import importlib.util
 import os
 from pathlib import Path
+from types import SimpleNamespace
 from uuid import uuid4
 
 import pytest
@@ -64,6 +65,76 @@ def test_save_endpoints_require_key_and_are_disabled_by_default(monkeypatch):
     owner = TestClient(api.app, headers={"X-API-Key": "test-key"})
     assert owner.post(route, json=draft()).status_code == 404
     assert owner.get("/setup/resources").status_code == 404
+
+
+@pytest.fixture
+def managed_setup(monkeypatch):
+    monkeypatch.setenv("SETUP_COST_SAVE", "1")
+    monkeypatch.setenv("SETUP_DATABASE_AUTH", "managed-identity")
+    monkeypatch.delenv("SETUP_DATABASE_URL", raising=False)
+    monkeypatch.setenv("SETUP_DATABASE_HOST", "synthetic-setup.postgres.database.azure.com")
+    monkeypatch.setenv("SETUP_DATABASE_NAME", "setup_test")
+    monkeypatch.setenv("SETUP_DATABASE_USER", "setup_runtime")
+    monkeypatch.setattr(store.ssl, "get_default_verify_paths", lambda: SimpleNamespace(cafile="/mock/ca.pem"))
+
+
+def test_managed_setup_requests_current_token_for_each_tls_connection(managed_setup, monkeypatch):
+    import psycopg
+    calls, scopes = [], []
+
+    def get_token(scope):
+        scopes.append(scope)
+        return SimpleNamespace(token=f"fictional-{len(scopes)}")
+
+    monkeypatch.setattr(store, "_managed_identity", lambda: SimpleNamespace(get_token=get_token))
+    monkeypatch.setattr(psycopg, "connect", lambda **kwargs: calls.append(kwargs))
+    store._connect()
+    store._connect()
+    assert scopes == ["https://ossrdbms-aad.database.windows.net/.default"] * 2
+    assert [p.pop("password") for p in calls] == ["fictional-1", "fictional-2"]
+    assert calls == [dict(
+        host="synthetic-setup.postgres.database.azure.com", port=5432, dbname="setup_test",
+        user="setup_runtime", sslmode="verify-full", sslrootcert="/mock/ca.pem", connect_timeout=5,
+        options="-c statement_timeout=8000",
+    )] * 2
+
+
+@pytest.mark.parametrize("key,value", [
+    ("SETUP_COST_SAVE", "0"),
+    ("SETUP_DATABASE_AUTH", "unknown"),
+    ("SETUP_DATABASE_HOST", "127.0.0.1"),
+    ("SETUP_DATABASE_HOST", "x.postgres.database.azure.com,other"),
+    ("SETUP_DATABASE_HOST", "x.postgres.database.azure.com.other.example"),
+    ("SETUP_DATABASE_USER", "runtime?sslmode=disable"),
+    ("SETUP_DATABASE_URL", "host=localhost dbname=setup_test"),
+])
+def test_managed_setup_fails_closed_without_requesting_identity(managed_setup, monkeypatch, key, value):
+    monkeypatch.setenv(key, value)
+    monkeypatch.setattr(store, "_managed_identity", lambda: pytest.fail("invalid config attempted identity"))
+    with pytest.raises(store.ResourceSetupUnavailable):
+        store._connect()
+
+
+def test_managed_setup_does_not_expose_token_service_errors(managed_setup, monkeypatch):
+    from azure.core.exceptions import AzureError
+
+    def get_token(scope):
+        raise AzureError("mock identity service detail")
+
+    monkeypatch.setattr(store, "_managed_identity", lambda: SimpleNamespace(get_token=get_token))
+    with pytest.raises(store.ResourceSetupUnavailable, match=r"^The Setup database identity is unavailable\.$"):
+        store._connect()
+
+
+def test_legacy_setup_dsn_remains_supported(managed_setup, monkeypatch):
+    import psycopg
+    calls = []
+    local_dsn = "host=127.0.0.1 dbname=setup_test"
+    monkeypatch.delenv("SETUP_DATABASE_AUTH")
+    monkeypatch.setenv("SETUP_DATABASE_URL", local_dsn)
+    monkeypatch.setattr(psycopg, "connect", lambda *args, **kwargs: calls.append((args, kwargs)))
+    store._connect()
+    assert calls == [((local_dsn,), dict(connect_timeout=5, options="-c statement_timeout=8000"))]
 
 
 @pytest.fixture

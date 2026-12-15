@@ -6,10 +6,12 @@ Only approved results and profile labels are persisted, never wage inputs or cha
 from __future__ import annotations
 
 from decimal import Decimal
+from functools import lru_cache
 import hashlib
 import hmac
 import json
 import re
+import ssl
 from uuid import UUID
 
 from .config import setting
@@ -18,6 +20,7 @@ from .resource_costs import ResourceCostInputError, preview_resource_cost
 ROLES = {"senior", "mid", "junior", "designer", "tester", "pm"}
 WORKSPACE = "scopepilot-owner-v2"
 MAX_RESOURCES = 20
+POSTGRES_TOKEN_SCOPE = "https://ossrdbms-aad.database.windows.net/.default"
 
 
 class ResourceSetupInvalid(ValueError):
@@ -86,15 +89,57 @@ def prepare_batch(payload: object, signing_key: str) -> dict:
     return {"approval_id": batch_id, "resources": resources, "details": recipes, "review_token": token, "saved": False}
 
 
+@lru_cache(maxsize=1)
+def _managed_identity():
+    from azure.identity import ManagedIdentityCredential
+
+    return ManagedIdentityCredential(connection_timeout=3, read_timeout=3, retry_total=0)
+
+
+def _managed_identity_connect():
+    import psycopg
+    from azure.core.exceptions import AzureError
+
+    # Use the server's Azure hostname for certificate validation. Private DNS
+    # resolves this hostname inside the app's network; never connect by IP.
+    host = setting("SETUP_DATABASE_HOST")
+    database = setting("SETUP_DATABASE_NAME")
+    user = setting("SETUP_DATABASE_USER")
+    role_or_db = r"[a-z_][a-z0-9_]{0,62}"
+    if (not re.fullmatch(r"[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.postgres\.database\.azure\.com", host)
+            or not re.fullmatch(role_or_db, database) or not re.fullmatch(role_or_db, user)):
+        raise ResourceSetupUnavailable("The managed Setup database is not configured.")
+    ca_file = ssl.get_default_verify_paths().cafile
+    if not ca_file:
+        raise ResourceSetupUnavailable("The system TLS certificate store is unavailable.")
+    try:
+        token = _managed_identity().get_token(POSTGRES_TOKEN_SCOPE).token
+    except AzureError:
+        # Do not include identity-service response details or credentials in the API.
+        raise ResourceSetupUnavailable("The Setup database identity is unavailable.") from None
+    if not token:
+        raise ResourceSetupUnavailable("The Setup database identity is unavailable.")
+    return psycopg.connect(
+        host=host, port=5432, dbname=database, user=user, password=token,
+        sslmode="verify-full", sslrootcert=ca_file, connect_timeout=5,
+        options="-c statement_timeout=8000",
+    )
+
+
 def _connect():
     if setting("SETUP_COST_SAVE") != "1":
         raise ResourceSetupUnavailable("Cost saving is not enabled.")
-    dsn = setting("SETUP_DATABASE_URL")
-    if not dsn:
-        raise ResourceSetupUnavailable("The Setup database is not configured.")
     import psycopg
     from psycopg.conninfo import conninfo_to_dict
     try:
+        auth = setting("SETUP_DATABASE_AUTH", "dsn")
+        dsn = setting("SETUP_DATABASE_URL")
+        if auth == "managed-identity":
+            if dsn:
+                raise ResourceSetupUnavailable("Configure only one Setup database authentication mode.")
+            return _managed_identity_connect()
+        if auth != "dsn" or not dsn:
+            raise ResourceSetupUnavailable("The Setup database is not configured.")
         params = conninfo_to_dict(dsn)
         host = params.get("host")
         if not host or params.get("hostaddr") or params.get("service") or "," in host:
