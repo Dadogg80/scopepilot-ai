@@ -4,7 +4,7 @@
 
 ## Status of validation
 
-- Azure What-if rejected a second Container Apps environment in Norway East (regional limit), and rejected a second environment in North Europe (subscription-wide limit). No existing environment was changed or stopped. Azure What-if accepted the alternative App Service plan in Norway East with create-only operations. The isolated base deployment was submitted and was still running at the last check. Nothing was moved in production.
+- Azure What-if rejected a second Container Apps environment in Norway East (regional limit), and rejected a second environment in North Europe (subscription-wide limit). No existing environment was changed or stopped. Azure What-if accepted the alternative App Service plan in Norway East with create-only operations. The real deployment was rejected: Linux B1 is not allowed on this subscription in Norway East. Azure created the network, DNS and Private Endpoint, but no App Service plan or app. The network was confirmed isolated and unused, and rollback of those test resources was initiated. Production, the Ireland database and its public-access restriction are unchanged.
 - Bicep compilation passed. The backend passed 409 tests with disposable PostgreSQL 17 running locally, including Setup approval, retries, replay conflict rollback and read-back. The managed identity token and TLS arguments were tested with fakes; private Azure DNS, identity login and production persistence remain unverified. The isolated [probe app template](../../infra/azure/setup-app-service-probe.bicep) compiles, and the [DNS/TLS probe](../../infra/azure/probe_postgres_tls.py) passes Python syntax checks. They have not yet been deployed or run against Azure.
 
 ## Sequence
@@ -18,7 +18,7 @@
 
 ## Handoff for the next operator
 
-- Independently verify the submitted base deployment reached a terminal state. If it succeeds, verify the approved PostgreSQL Private Endpoint, matching DNS zone record and VNet link, then deploy the probe on the one staging plan. Do not resubmit an already accepted deployment.
+- Verify the rollback inventory. Do not retry B1 in Norway East on the same subscription. Before attempting a different region or SKU, confirm its availability and budget, and agree the deployment scope. Once an isolated runtime is available, verify the approved Private Endpoint, matching DNS record and VNet link before deploying the probe.
 - The probe app denies public app ingress, disables SCM/FTP basic authentication, has no credential or workload data and does not mount any volumes. Use an authorised Entra operator session for diagnostics. Only after DNS plus verified TLS succeed attempt a separate synthetic SQL smoke test.
 - Keep the bounded experiment within the approved trial period, with the billing spending limit intact and no Marketplace purchases. Never remove, upgrade or migrate the existing production environment to work around a quota.
 - This branch is an isolated validation handoff. Merging to main is not required for the staging checks; hold any production rollout until the results below are verified.
