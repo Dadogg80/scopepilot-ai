@@ -24,7 +24,7 @@ Open http://localhost:3000 or http://127.0.0.1:3000 for the product overview, th
 
 Run `npm run typecheck` and `npm test` to check the frontend.
 
-The Company & Pricing Setup link in Settings opens a synthetic, in-memory preview. Review checks company details, role sales rates and currency consistency; it does not save settings, call the setup agent or affect estimates. Existing rates retain their currency when the setup currency changes and must be replaced with new amounts.
+The Company & Pricing Setup link in Settings opens a synthetic, in-memory preview of the versioned app proposal described in [`Setup.md`](../ScopePilot_documentation_v04/agents/Setup.md). Only the company name is required to start; the proposed active card requires explicit, positive NOK hourly sales rates. The editable 35% target margin is a suggestion, not approval. Review does not save settings, call the setup agent or affect estimates. Non-NOK rates retain their original amount and currency until explicitly replaced with a new NOK amount.
 
 There is no application login. Locally, both servers listen on 127.0.0.1 only. If deployed, keep Vercel SSO protection enabled; it is an access guard, not application authentication (ADR-061, ADR-074).
 

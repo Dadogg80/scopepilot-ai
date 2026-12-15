@@ -1,72 +1,78 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { CompanyPricingPreview } from "@/components/company-pricing-preview";
+import type { ProposedRecord } from "@/lib/company-pricing-proposal";
 
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
 
-function selectNok() {
-  fireEvent.change(screen.getByLabelText("Setup currency"), { target: { value: "NOK" } });
-}
+const valid: ProposedRecord[] = [
+  { key: "company.name", value: "Example AS", sourceReference: "synthetic company" },
+  { key: "rateCard.currency", value: "NOK", sourceReference: "synthetic card" },
+  { key: "rateCard.roles.dev.role", value: "Developer", sourceReference: "synthetic role" },
+  { key: "rateCard.roles.dev.hourlySalesRate", value: "1200", sourceReference: "synthetic rate" },
+  { key: "rateCard.roles.dev.currency", value: "NOK", sourceReference: "synthetic rate" },
+];
 
-function replaceRatesWithNok() {
-  const groups = screen.getAllByRole("group");
-  groups.forEach((group, index) => {
-    fireEvent.click(within(group).getByRole("button", { name: "Replace with NOK rate" }));
-    fireEvent.change(within(group).getByLabelText("Hourly sales rate (NOK)"), { target: { value: String(1000 + index * 100) } });
-  });
-}
-
-test("reviews a valid NOK setup without saving or calling an API", () => {
+test("reviews a valid NOK proposal with optional company fields without saving, applying, or calling an API", () => {
   const fetchSpy = vi.spyOn(globalThis, "fetch");
-  const storageSpy = vi.spyOn(Storage.prototype, "setItem");
-  render(<CompanyPricingPreview />);
-  selectNok();
-  replaceRatesWithNok();
+  const localSpy = vi.spyOn(Storage.prototype, "setItem");
+  const { unmount } = render(<CompanyPricingPreview initialRecords={valid} />);
+  expect((screen.getByLabelText("Company address (optional)") as HTMLInputElement).value).toBe("");
+  expect((screen.getByLabelText("Company registration number (optional)") as HTMLInputElement).value).toBe("");
+  expect((screen.getByLabelText("Target margin (%)") as HTMLInputElement).value).toBe("35");
+  expect(screen.getByText("Source: synthetic rate")).toBeTruthy();
   fireEvent.click(screen.getByRole("button", { name: "Review setup" }));
-  expect(screen.getByRole("status").textContent).toContain("preview is valid");
-  expect(screen.queryByRole("alert")).toBeNull();
+  expect(screen.getByRole("status").textContent).toContain("valid, but not approved");
   expect(fetchSpy).not.toHaveBeenCalled();
-  expect(storageSpy).not.toHaveBeenCalled();
+  expect(localSpy).not.toHaveBeenCalled();
+  fireEvent.change(screen.getByLabelText("Target margin (%)"), { target: { value: "40" } });
+  expect((screen.getByLabelText("Target margin (%)") as HTMLInputElement).value).toBe("40");
+  expect(fetchSpy).not.toHaveBeenCalled();
+  expect(localSpy).not.toHaveBeenCalled();
+  unmount();
+  render(<CompanyPricingPreview initialRecords={valid} />);
+  expect((screen.getByLabelText("Target margin (%)") as HTMLInputElement).value).toBe("35");
+  expect(fetchSpy).not.toHaveBeenCalled();
+  expect(localSpy).not.toHaveBeenCalled();
 });
 
-test("reports a missing hourly rate for a listed role and clears the error after correction", () => {
+test("requires a positive rate and keeps the initial NOK example unknown", () => {
   render(<CompanyPricingPreview />);
+  const rate = screen.getByLabelText("Hourly sales rate (NOK)") as HTMLInputElement;
+  expect(rate.value).toBe("");
+  fireEvent.click(screen.getByRole("button", { name: "Review setup" }));
+  expect(screen.getByText("Enter an hourly sales rate greater than zero.")).toBeTruthy();
+  for (const invalid of ["0", "-1", "abc"]) {
+    fireEvent.change(rate, { target: { value: invalid } });
+    expect(screen.getByRole("alert")).toBeTruthy();
+  }
+  fireEvent.change(rate, { target: { value: "1200" } });
+  expect(screen.getByRole("status").textContent).toContain("valid, but not approved");
+});
+
+test("flags mixed currencies without relabelling or converting and clears the amount on replacement", () => {
+  const mixed = valid.map((record) => record.key.endsWith(".currency") && record.key !== "rateCard.currency"
+    ? { ...record, value: "EUR" } : record);
+  render(<CompanyPricingPreview initialRecords={mixed} />);
   const group = screen.getByRole("group", { name: "Role 1" });
-  const rate = within(group).getByLabelText("Hourly sales rate (EUR)");
-  fireEvent.change(rate, { target: { value: "" } });
+  expect((within(group).getByLabelText("Hourly sales rate (EUR)") as HTMLInputElement).value).toBe("1200");
   fireEvent.click(screen.getByRole("button", { name: "Review setup" }));
-  expect(screen.getByRole("alert").textContent).toContain("1 issue");
-  expect(rate.getAttribute("aria-invalid")).toBe("true");
-  expect(within(group).getByText("Enter an hourly sales rate greater than zero.")).toBeTruthy();
-  fireEvent.change(rate, { target: { value: "120" } });
-  expect(screen.getByRole("status").textContent).toContain("preview is valid");
+  expect(within(group).getByText("This rate is in EUR; replace it with a new NOK rate.")).toBeTruthy();
+  fireEvent.click(within(group).getByRole("button", { name: "Replace with NOK rate" }));
+  expect((within(group).getByLabelText("Hourly sales rate (NOK)") as HTMLInputElement).value).toBe("");
+  expect(screen.getByRole("alert")).toBeTruthy();
 });
 
-test("a currency change preserves existing amounts and currencies and flags mixed rates", () => {
-  render(<CompanyPricingPreview />);
-  selectNok();
-  const first = screen.getByRole("group", { name: "Role 1" });
-  expect((within(first).getByLabelText("Hourly sales rate (EUR)") as HTMLInputElement).value).toBe("120");
-  fireEvent.click(within(first).getByRole("button", { name: "Replace with NOK rate" }));
-  const newRate = within(first).getByLabelText("Hourly sales rate (NOK)") as HTMLInputElement;
-  expect(newRate.value).toBe("");
-  fireEvent.change(newRate, { target: { value: "1400" } });
-  fireEvent.click(screen.getByRole("button", { name: "Review setup" }));
-  expect(screen.getByRole("alert").textContent).toContain("5 issues");
-  const second = screen.getByRole("group", { name: "Role 2" });
-  expect((within(second).getByLabelText("Hourly sales rate (EUR)") as HTMLInputElement).value).toBe("69");
-  expect(within(second).getByText("This rate is in EUR; replace it with a new NOK rate.")).toBeTruthy();
-});
-
-test("reports missing details, duplicate roles and invalid target margin", () => {
-  render(<CompanyPricingPreview />);
+test("reports missing company name, duplicate roles and invalid target margin", () => {
+  render(<CompanyPricingPreview initialRecords={valid} />);
   fireEvent.change(screen.getByLabelText("Company name"), { target: { value: " " } });
   fireEvent.change(screen.getByLabelText("Target margin (%)"), { target: { value: "100" } });
+  fireEvent.click(screen.getByRole("button", { name: "Add role" }));
   const second = screen.getByRole("group", { name: "Role 2" });
-  fireEvent.change(within(second).getByLabelText("Role"), { target: { value: "  SENIOR DEVELOPER " } });
+  fireEvent.change(within(second).getByLabelText("Role"), { target: { value: " DEVELOPER " } });
   fireEvent.click(screen.getByRole("button", { name: "Review setup" }));
   expect(screen.getByText("Enter a company name.")).toBeTruthy();
   expect(screen.getByText("Enter a target margin from 0 up to, but not including, 100%.")).toBeTruthy();
