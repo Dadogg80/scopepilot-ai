@@ -3,6 +3,7 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { mapSetupAgentV2, type ProposedRecord } from "@/lib/company-pricing-proposal";
+import type { SetupV5PreviewEvidence } from "@/lib/setup-agent-v5";
 
 const INITIAL: ProposedRecord[] = [
   { key: "company.name", value: "Example Consulting AS", sourceReference: "Synthetic example" },
@@ -12,12 +13,16 @@ const INITIAL: ProposedRecord[] = [
   { key: "rateCard.roles.1.currency", value: "NOK", sourceReference: "Synthetic example" },
 ];
 
-export function CompanyPricingPreview({ initialRecords = INITIAL }: { initialRecords?: ProposedRecord[] }) {
+export function CompanyPricingPreview({ initialRecords = INITIAL, evidence }: {
+  initialRecords?: ProposedRecord[];
+  evidence?: SetupV5PreviewEvidence;
+}) {
   const [records, setRecords] = useState(initialRecords);
   const [nextId, setNextId] = useState(2);
   const [reviewed, setReviewed] = useState(false);
   const { proposal, issues } = mapSetupAgentV2({ result: { proposedRecords: records } });
   const errors = reviewed ? issues : [];
+  const agentBlocked = evidence?.status === "blocked";
 
   function update(key: string, value: string) {
     setRecords((current) => [
@@ -51,6 +56,14 @@ export function CompanyPricingPreview({ initialRecords = INITIAL }: { initialRec
           No setup agent is called.
         </p>
       </header>
+      {evidence && <section className="card grid gap-2" aria-labelledby="agent-evidence-heading">
+        <h2 id="agent-evidence-heading">Synthetic Setup v5 response</h2>
+        <p className="help">Original proposal status: {evidence.status.replaceAll("_", " ")}. Review and edit the example below; this is not a live agent response.</p>
+        {evidence.suppliedRates.map((rate, index) => <p className="help" key={index}>Original rate evidence: {rate}</p>)}
+        {!!evidence.questions.length && <ul className="help list-disc pl-5">
+          {evidence.questions.map((question, index) => <li key={index}>{question}</li>)}
+        </ul>}
+      </section>}
       <form noValidate onSubmit={review} className="grid gap-6">
         <section className="card grid gap-4" aria-labelledby="company-heading">
           <div><h2 id="company-heading">Company details</h2><p className="help">Only the name is needed to get started. Some document workflows may require the other fields.</p></div>
@@ -136,7 +149,9 @@ export function CompanyPricingPreview({ initialRecords = INITIAL }: { initialRec
         </section>
         <div className="grid gap-3">
           <div><button type="submit" className="min-h-11">Review setup</button></div>
-          {reviewed && (errors.length
+          {reviewed && (agentBlocked
+            ? <p role="alert" className="rounded-lg bg-bad-bg p-4 text-bad">The original agent proposal is blocked. Review its questions before continuing.</p>
+            : errors.length
             ? <p role="alert" className="rounded-lg bg-bad-bg p-4 text-bad">Setup needs attention: {errors.length} {errors.length === 1 ? "issue" : "issues"}. See the fields above.</p>
             : <p role="status" className="rounded-lg bg-ok-bg p-4 text-ok">The preview is valid, but not approved. Nothing has been saved or applied.</p>)}
         </div>
