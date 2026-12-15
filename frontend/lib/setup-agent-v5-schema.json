@@ -1,0 +1,165 @@
+{
+  "name": "setup_agent_result_v3",
+  "schema": {
+    "type": "object",
+    "properties": {
+      "runId": {"type":["string","null"]},
+      "agentId": {"type":["string","null"]},
+      "taskId": {"type":["string","null"]},
+      "projectId": {"type":["string","null"]},
+      "scopeId": {"type":["string","null"]},
+      "inputVersion": {"type":["string","null"]},
+      "status": {"type":"string","enum":["ready","needs_clarification","blocked"]},
+      "result": {
+        "type": "object",
+        "properties": {
+          "summary": {"type":"string"},
+          "companyPricingProposal": {
+            "type": "object",
+            "properties": {
+              "version": {"type":"string","enum":["company-pricing-proposal/v1"]},
+              "approval": {"type":"string","enum":["owner_required"]},
+              "company": {
+                "type": "object",
+                "properties": {
+                  "name": {
+                    "type": "object",
+                    "properties": {
+                      "value": {"type":["string","null"]},
+                      "rawValue": {"type":["string","null"]},
+                      "sourceReference": {"type":["string","null"]}
+                    },
+                    "required": ["value","rawValue","sourceReference"],
+                    "additionalProperties": false
+                  },
+                  "address": {
+                    "type": "object",
+                    "properties": {
+                      "value": {"type":["string","null"]},
+                      "rawValue": {"type":["string","null"]},
+                      "sourceReference": {"type":["string","null"]}
+                    },
+                    "required": ["value","rawValue","sourceReference"],
+                    "additionalProperties": false
+                  },
+                  "registrationNumber": {
+                    "type": "object",
+                    "properties": {
+                      "value": {"type":["string","null"]},
+                      "rawValue": {"type":["string","null"]},
+                      "sourceReference": {"type":["string","null"]}
+                    },
+                    "required": ["value","rawValue","sourceReference"],
+                    "additionalProperties": false
+                  }
+                },
+                "required": ["name","address","registrationNumber"],
+                "additionalProperties": false
+              },
+              "rateCard": {
+                "type": "object",
+                "properties": {
+                  "intendedStatus": {"type":"string","enum":["active"]},
+                  "currency": {
+                    "type": "object",
+                    "properties": {
+                      "value": {"type":["string","null"]},
+                      "rawValue": {"type":["string","null"]},
+                      "sourceReference": {"type":["string","null"]}
+                    },
+                    "required": ["value","rawValue","sourceReference"],
+                    "additionalProperties": false
+                  },
+                  "roles": {
+                    "type": "array",
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "id": {"type":"string"},
+                        "role": {
+                          "type": "object",
+                          "properties": {
+                            "value": {"type":["string","null"]},
+                            "rawValue": {"type":["string","null"]},
+                            "sourceReference": {"type":["string","null"]}
+                          },
+                          "required": ["value","rawValue","sourceReference"],
+                          "additionalProperties": false
+                        },
+                        "hourlySalesRate": {
+                          "type": "object",
+                          "properties": {
+                            "value": {"type":["number","null"]},
+                            "rawValue": {"type":["string","null"]},
+                            "sourceReference": {"type":["string","null"]}
+                          },
+                          "required": ["value","rawValue","sourceReference"],
+                          "additionalProperties": false
+                        },
+                        "currency": {
+                          "type": "object",
+                          "properties": {
+                            "value": {"type":["string","null"]},
+                            "rawValue": {"type":["string","null"]},
+                            "sourceReference": {"type":["string","null"]}
+                          },
+                          "required": ["value","rawValue","sourceReference"],
+                          "additionalProperties": false
+                        }
+                      },
+                      "required": ["id","role","hourlySalesRate","currency"],
+                      "additionalProperties": false
+                    }
+                  }
+                },
+                "required": ["intendedStatus","currency","roles"],
+                "additionalProperties": false
+              },
+              "targetMarginPercent": {
+                "type": "object",
+                "properties": {
+                  "value": {"type":["number","null"]},
+                  "rawValue": {"type":["string","null"]},
+                  "sourceReference": {"type":["string","null"]},
+                  "origin": {"type":"string","enum":["suggested_default","provided"]}
+                },
+                "required": ["value","rawValue","sourceReference","origin"],
+                "additionalProperties": false
+              }
+            },
+            "required": ["version","approval","company","rateCard","targetMarginPercent"],
+            "additionalProperties": false
+          }
+        },
+        "required": ["summary","companyPricingProposal"],
+        "additionalProperties": false
+      },
+      "sourceReferences": {"type":"array","items":{"type":"string"}},
+      "assumptions": {"type":"array","items":{"type":"string"}},
+      "openQuestions": {"type":"array","items":{"type":"string"}},
+      "risks": {"type":"array","items":{"type":"string"}},
+      "warnings": {"type":"array","items":{"type":"string"}},
+      "approvalRequired": {"type":"boolean","enum":[true]},
+      "nextActions": {"type":"array","items":{"type":"string"}}
+    },
+    "required": [
+      "runId",
+      "agentId",
+      "taskId",
+      "projectId",
+      "scopeId",
+      "inputVersion",
+      "status",
+      "result",
+      "sourceReferences",
+      "assumptions",
+      "openQuestions",
+      "risks",
+      "warnings",
+      "approvalRequired",
+      "nextActions"
+    ],
+    "additionalProperties": false
+  },
+  "strict": true
+}

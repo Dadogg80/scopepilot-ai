@@ -1,6 +1,7 @@
 import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test, vi } from "vitest";
 import { CompanyPricingPreview } from "@/components/company-pricing-preview";
+import CompanyPricingPage from "@/app/settings/company-pricing/page";
 import type { ProposedRecord } from "@/lib/company-pricing-proposal";
 
 afterEach(() => {
@@ -77,4 +78,26 @@ test("reports missing company name, duplicate roles and invalid target margin", 
   expect(screen.getByText("Enter a company name.")).toBeTruthy();
   expect(screen.getByText("Enter a target margin from 0 up to, but not including, 100%.")).toBeTruthy();
   expect(within(second).getByText("Each role must be unique.")).toBeTruthy();
+});
+
+
+test("the Setup route renders a synthetic v5 proposal, rejects mixed input, and supports in-memory correction", () => {
+  const fetchSpy = vi.spyOn(globalThis, "fetch");
+  render(<CompanyPricingPage />);
+  expect(screen.getByRole("heading", { name: "Synthetic Setup v5 response" })).toBeTruthy();
+  expect(screen.getByText("Original rate evidence: Designer: 90 EUR per hour")).toBeTruthy();
+  const senior = screen.getByRole("group", { name: "Role 1" });
+  expect((within(senior).getByLabelText("Hourly sales rate (NOK)") as HTMLInputElement).value).toBe("1200");
+  fireEvent.click(screen.getByRole("button", { name: "Review setup" }));
+  expect(screen.getByRole("alert")).toBeTruthy();
+  const designer = screen.getByRole("group", { name: "Role 2" });
+  const tester = screen.getByRole("group", { name: "Role 3" });
+  expect((within(designer).getByLabelText("Hourly sales rate (EUR)") as HTMLInputElement).value).toBe("");
+  for (const group of [designer, tester]) {
+    fireEvent.click(within(group).getByRole("button", { name: "Replace with NOK rate" }));
+    fireEvent.change(within(group).getByLabelText("Hourly sales rate (NOK)"), { target: { value: "1000" } });
+  }
+  expect(screen.getByRole("status").textContent).toContain("valid, but not approved");
+  expect(screen.getByText("Original rate evidence: Designer: 90 EUR per hour")).toBeTruthy();
+  expect(fetchSpy).not.toHaveBeenCalled();
 });
