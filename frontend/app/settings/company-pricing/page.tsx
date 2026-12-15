@@ -14,6 +14,7 @@ export default function CompanyPricingPage() {
       evidence={evidence}
       liveTestEnabled={process.env.SETUP_FOUNDRY_SMOKE_TEST === "1"}
       resourceCostEnabled={process.env.SETUP_RESOURCE_COST_PREVIEW === "1"}
+      setupCostChatEnabled={process.env.SETUP_COST_CHAT === "1"}
     />
   );
 }
