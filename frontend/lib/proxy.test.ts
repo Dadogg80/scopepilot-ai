@@ -319,3 +319,32 @@ test("the Setup smoke test forwards no caller data and requires same origin", as
   expect(String(upstream.mock.calls[0][0])).toBe("http://127.0.0.1:8000/setup/company-pricing/test");
   expect(upstream.mock.calls[0][1]?.body).toBeUndefined();
 });
+
+test("resource cost preview is denied by default and requires same-origin JSON when enabled", async () => {
+  const url = "http://localhost:3000/api/setup/resource-cost/preview";
+  const payload = { kind: "contractor", currency: "NOK", monthly_cost: "321.09" };
+  const make = (headers: Record<string, string>) => new Request(url, {
+    method: "POST", headers: { ...browser, ...headers }, body: JSON.stringify(payload),
+  });
+  const headers = { origin: "http://localhost:3000", "content-type": "application/json" };
+
+  vi.stubEnv("SETUP_RESOURCE_COST_PREVIEW", undefined);
+  expect((await POST(make(headers))).status).toBe(404);
+  vi.stubEnv("SETUP_RESOURCE_COST_PREVIEW", "1");
+  expect((await POST(make({ "content-type": "application/json" }))).status).toBe(403);
+  expect((await POST(make({ ...headers, origin: "https://other.example" }))).status).toBe(403);
+  expect((await POST(make({ ...headers, "content-type": "text/plain" }))).status).toBe(403);
+  expect(upstream).not.toHaveBeenCalled();
+
+  upstream.mockImplementationOnce(async (_url, init) => {
+    const forwarded = new Request("http://127.0.0.1:8000/setup/resource-cost/preview", init);
+    expect(await forwarded.json()).toEqual(payload);
+    return Response.json({ saved: false });
+  });
+  const response = await POST(make(headers));
+  expect(response.status).toBe(200);
+  expect(response.headers.get("cache-control")).toBe("no-store");
+  expect(upstream).toHaveBeenCalledTimes(1);
+  expect(String(upstream.mock.calls[0][0])).toBe("http://127.0.0.1:8000/setup/resource-cost/preview");
+  expect(new Headers(upstream.mock.calls[0][1]?.headers).get("x-api-key")).toBe("test-only");
+});
