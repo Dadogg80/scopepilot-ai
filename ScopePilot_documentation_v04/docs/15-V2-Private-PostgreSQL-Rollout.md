@@ -4,8 +4,8 @@
 
 ## Status of validation
 
-- Azure What-if rejected a second Container Apps environment in Norway East (regional limit), and rejected a second environment in North Europe (subscription-wide limit). No existing environment was changed or stopped. The App Service option in the template is only a candidate; it requires a dedicated Linux plan and a new validation before deployment.
-- Bicep compilation passed. The backend passed 409 tests with disposable PostgreSQL 17 running locally, including Setup approval, retries, replay conflict rollback and read-back. The managed identity token and TLS arguments were tested with fakes; private Azure DNS, identity login and production persistence remain unverified.
+- Azure What-if rejected a second Container Apps environment in Norway East (regional limit), and rejected a second environment in North Europe (subscription-wide limit). No existing environment was changed or stopped. Azure What-if accepted the alternative App Service plan in Norway East with create-only operations. The isolated base deployment was submitted and was still running at the last check. Nothing was moved in production.
+- Bicep compilation passed. The backend passed 409 tests with disposable PostgreSQL 17 running locally, including Setup approval, retries, replay conflict rollback and read-back. The managed identity token and TLS arguments were tested with fakes; private Azure DNS, identity login and production persistence remain unverified. The isolated [probe app template](../../infra/azure/setup-app-service-probe.bicep) compiles, and the [DNS/TLS probe](../../infra/azure/probe_postgres_tls.py) passes Python syntax checks. They have not yet been deployed or run against Azure.
 
 ## Sequence
 
@@ -15,6 +15,13 @@
 4. On that isolated API enable `SETUP_COST_SAVE=1` and `SETUP_DATABASE_AUTH=managed-identity`; supply `SETUP_DATABASE_HOST`, `SETUP_DATABASE_NAME` and `SETUP_DATABASE_USER` to the backend. Do not configure `SETUP_DATABASE_URL` in this mode. The backend uses its system-assigned identity and acquires a current token per new SQL connection; verified TLS and the default system CA trust bundle are required. Existing local DSN configuration remains supported.
 5. Run a synthetic Setup review, approval, retry, resource read and access-denied test on the isolated deployment. Reopen after restarting the API and confirm the same single row exists. Keep Vercel production unchanged until those checks pass.
 6. At cutover, preserve owner-only Vercel protection and authentication for the backend. Stop and verify the old writer is down before attaching the shared runs volume to the replacement. Test the new backend, switch the production proxy, then verify Setup approve → save → reopen via the real owner entry point. If validation fails, turn saving off, stop the new writer and restore the old deployment and proxy. Never run both writers simultaneously. Do not merge GitHub deployment changes that still target the wrong environment after migration.
+
+## Handoff for the next operator
+
+- Independently verify the submitted base deployment reached a terminal state. If it succeeds, verify the approved PostgreSQL Private Endpoint, matching DNS zone record and VNet link, then deploy the probe on the one staging plan. Do not resubmit an already accepted deployment.
+- The probe app denies public app ingress, disables SCM/FTP basic authentication, has no credential or workload data and does not mount any volumes. Use an authorised Entra operator session for diagnostics. Only after DNS plus verified TLS succeed attempt a separate synthetic SQL smoke test.
+- Keep the bounded experiment within the approved trial period, with the billing spending limit intact and no Marketplace purchases. Never remove, upgrade or migrate the existing production environment to work around a quota.
+- This branch is an isolated validation handoff. Merging to main is not required for the staging checks; hold any production rollout until the results below are verified.
 
 ## Evidence required before production activation
 
