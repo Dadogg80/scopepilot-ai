@@ -1,0 +1,24 @@
+# Foundry agent QA - 2026-12-15
+
+Scope: synthetic ScopePilot V2 discovery to contract, and prompt/response contract review. No customer communication or signature took place. The final guard blocked release of the draft.
+
+| Check | Expected | Result |
+| --- | --- | --- |
+| Long discovery meeting (`8c66eae6`, `50c1081d`) | A 2,240-word transcript yields a complete Meeting object. | Both runs stopped at 0/8. Foundry invoked Meeting v3 with an agent response, but the wrapper step failed. The first model message was fenced text that did not parse as JSON. The second visible trace payload was not parseable; the trace preview cannot establish a generation limit. |
+| Meeting v4, Playground and production (`d5813000`) | The same transcript yields raw strict JSON and retains the material decisions, requirements, exclusions and open questions. | Active v3 had Text and temperature 1 despite its prompt asking for JSON. Restored v2's strict `meeting_intelligence_result` definition, used temperature 0, and kept the v3 revision rules with a compact-output addendum. The candidate returned valid JSON containing the four named integrations and open volume question. Saved and verified v4 active; the production run then completed all eight agent steps. |
+| Scope version | Use the agreed v15, not the latest visible version by accident. | v15 was marked Active and was observed in the production control trace. It used JSON Schema and temperature 0. v17 was visible but inactive. No version change was made. |
+| Clarification revision (`670325bb` to `06def4d5`) | Keep unchanged scope, replace resolved assumptions, and verify the schedule before generating the offer. | All three questions resolved. The old cost-allocation assumption remained, the estimate fell from 169 to 69 hours, and PostgreSQL, Blob Storage and Resend were no longer named integration tasks. The revised plan assigned 44 hours against 37.5 hours of available capacity and was correctly rejected before Proposal. |
+| Customer document (`d5813000`) | The output retains approved product capabilities while excluding actual supplier economics, and it uses the agreed currency. | All eight stages ran, but disclosure validation rejected the offer. The pricing basis was EUR even though the meeting requested NOK. The Proposal v2 prompt also hardcoded an EUR sentence. An isolated NOK prompt candidate gave the right currency and field shape but still copied restricted labels. It was not saved. Approval, acceptance, signature and contract were not reached. |
+| Follow-up email | Save a separately editable draft with no sending side effect. | The clarification view copied a generated question email as text; a saved editor, delivery and receipt were not verified. |
+
+## Priorities and acceptance tests
+
+1. Reuse the exact long transcript for Meeting regression tests. Require a complete object, source-backed scope and diagnostics that distinguish malformed responses from timeouts without recording response contents. Keep a per-agent matrix of active version, response schema, temperature and explicit versus inherited token settings. Do not infer token limits from trace display lengths.
+2. Compare the full structured scope before and after a volume-only clarification. Keep unaffected requirements and integration work, close the answered question, remove only the superseded assumption, and expose the estimate delta before approval.
+3. Separate customer-visible deliverables and exclusions from supplier-only notes at the Public Proposal DTO boundary. A prompt cannot repair DTO clauses that the renderer copies directly. Test a grounded administration capability and an actual supplier amount in the same fixture: preserve the capability, reject the disclosure. Make currency an explicit pricing input; require NOK to remain NOK from input through proposal and contract.
+4. Make resource scheduling reject or reallocate overbooked assignments such as 44 hours in a 37.5-hour week before Proposal. Expose the failed constraint in the blocking message.
+5. Rerun through approved test offer, version-bound acceptance and a reopened contract, without outbound email. Test the editable email draft and explicit-send behavior separately.
+
+## V2 agents not wired to the app
+
+Created and verified in the existing `scopepilot-ai` Foundry project: `setup-agent` v2, `team-resource-agent` v1 and `technical-knowledge-agent` v1. They use the existing `gpt-4.1-mini` deployment, temperature 0 and individual strict JSON response schemas. They have no connected tools, no authoritative writes and no automatic approval. The agent-creation wizard requested new model quota; the supported Foundry API created the last two agents against the existing deployment without provisioning another model. No application wiring was added, and none of the three agents is part of the eight-step runtime test.
