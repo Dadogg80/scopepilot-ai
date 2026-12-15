@@ -357,7 +357,7 @@ export default function NewRun() {
       await queue.current.catch(() => {});
       await deleteDraft(draftId);
       allowNavigation.current = true;
-      router.push("/");
+      router.push("/workspace");
     } catch {
       submitted.current = false;
       setSaveState("failed");
