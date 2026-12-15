@@ -19,7 +19,9 @@ Scope: synthetic ScopePilot V2 discovery to contract, and prompt/response contra
 4. Make resource scheduling reject or reallocate overbooked assignments such as 44 hours in a 37.5-hour week before Proposal. Expose the failed constraint in the blocking message.
 5. Rerun through approved test offer, version-bound acceptance and a reopened contract, without outbound email. Test the editable email draft and explicit-send behavior separately.
 
-### Public draft recovery (code change; production verification pending)
+### Public draft recovery (production verified, 15 December 2026)
+
+PR #19 was deployed on Azure and Vercel. The saved synthetic run `d5813000` produced a rebuilt offer without rerunning the agent chain. The internally approved fictional offer produced an unsigned contract (`ed07776d`) that was reopened with the same EUR 22,186.95 total. No signing or sending took place. This does not verify native NOK pricing, customer acceptance automation, Resend sending or the remaining clarification and planning gates.
 
 Project recognised product descriptions into customer wording without editing the internal scope, dropping exclusions, or relaxing the disclosure guard. Scope text carrying supplier amounts or otherwise unrecognised disclosures remains subject to the same blocking rules. When the first draft was blocked only by wording and the saved estimate, pricing and resource plan are available, the owner can rebuild from that public basis without an agent call. The original draft and run remain unchanged. The recovered draft still goes through disclosure and manual approval; a contract can only be built from the approved version. This path uses the saved amount and currency, never a converted or relabelled amount. The calculator now uses the currency declared by the matching rate card, cost base and team data. The configured data still uses EUR; producing a native NOK quote requires a separately configured pricing basis.
 

@@ -8,6 +8,8 @@
 
 ## 1. Complete customer workflow
 
+For the first V2 release, run the workflow with one owner and keep invitations out of scope. The project workspace must distinguish waiting, blocked, completed and reused stages, and surface the next clarification, the applicable offer version and its saved contract. Keep offer approval, explicit Resend sending and customer acceptance as distinct events. Start with manual version-bound acceptance and keep older approvals and contracts available after a change. See the [V2 roadmap](13-V2-Roadmap-and-Product-Experience.md) for implementation order.
+
 ```mermaid
 flowchart TD
   subgraph F1[1. Customer intake]

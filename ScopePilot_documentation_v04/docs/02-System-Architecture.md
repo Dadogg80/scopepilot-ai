@@ -8,6 +8,8 @@
 
 ## 1. Overall system architecture
 
+**Current deployment and V2 sequencing (15 December 2026):** Next.js on Vercel is the UI and protected proxy; FastAPI on Azure Container Apps owns the agent workflow. Keep the existing access boundary. V2 plans PostgreSQL for new owner projects, a durable worker/checkpoints and private Blob storage for artefacts; preserve the existing files as a read-only archive. Introduce server-enforced workspace ownership with one owner first. Invitations, guests, additional members and scale-out are deferred. The new product entry must never preload workspace data. See the [current roadmap](13-V2-Roadmap-and-Product-Experience.md) for acceptance gates; the earlier architecture statements below are historical design context where they conflict with this update.
+
 The application shall be built as an integrated Next.js application with TypeScript, where both frontend and backend are handled within the same application. Microsoft Foundry shall be used as the platform for the AI agents.
 
 The architecture shall be modular, so that new agents, tools and integrations can be added without extensive changes to existing functionality.
@@ -205,13 +207,13 @@ Business-critical rules shall be enforced in the backend, not solely through the
 
 ## 7. Database and document storage
 
-PostgreSQL with Prisma ORM shall be the starting point for structured data storage.
+PostgreSQL is the planned structured store for new V2 projects. Confirm the data-access approach with the existing FastAPI service before choosing an ORM; the earlier Prisma proposal is not an implementation commitment.
 
 The database shall handle, among other things, customers, projects, scopes, requirements, decisions, employees, competence, availability, estimates, financial calculations, proposals and approvals.
 
 A separate document storage solution shall handle meeting transcriptions, uploaded documents and generated documents.
 
-Azure Blob Storage is a relevant candidate, but the final choice has not been confirmed.
+Private Azure Blob Storage is the V2 direction for recordings and files. PostgreSQL holds their workspace, project and version references. Deployment, storage configuration and retention rules are not decided by this document.
 
 ### 7.1 Division of responsibility between storage components
 
