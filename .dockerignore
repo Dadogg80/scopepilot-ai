@@ -6,7 +6,10 @@ private/
 runs/
 archive/
 docs/
-frontend/
+frontend/*
+!frontend/lib/
+frontend/lib/*
+!frontend/lib/setup-agent-v5-schema.json
 ScopePilot_documentation_v04/agents/
 ScopePilot_documentation_v04/docs/
 ScopePilot_documentation_v04/diagrams/
