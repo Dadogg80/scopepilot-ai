@@ -1,5 +1,6 @@
 "use client";
 
+import Link from "next/link";
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { useSettings } from "@/components/settings-context";
 import { ErrorNote } from "@/components/ui";
@@ -558,6 +559,7 @@ export function SettingsPage() {
       <header className="grid gap-2">
         <h1>Settings</h1>
         <p className="help">Preferences, system status and diagnostics for this dashboard.</p>
+        <Link href="/settings/company-pricing" className="text-sm font-medium text-accent">Company &amp; Pricing Setup preview</Link>
       </header>
 
       <nav aria-label="Settings sections">
