@@ -10,6 +10,7 @@ from dataclasses import asdict
 from decimal import Decimal
 
 from . import mockdata
+from .company_pricing import CompanyBasis
 from .pricing import WorkLine, calculate_quote
 
 MARKETS = ("NO-UK", "ES-IT")
@@ -39,17 +40,22 @@ TOOL_DEFINITION = {
 }
 
 
-def price_estimate(estimate: dict, market: str) -> dict:
+def price_estimate(estimate: dict, market: str, *, basis: CompanyBasis | None = None) -> dict:
     """Run the calculator on a checked estimate. Amounts are exact decimal strings."""
-    currency = mockdata.pricing_currency()
+    currency = "NOK" if basis else mockdata.pricing_currency()
     new_work = [
         WorkLine(task["role"], Decimal(task["hours"]))
         for task in estimate["tasks"]
         if task["type"] == "new_build"
     ]
     reuse = [mockdata.component(task["component_id"]) for task in estimate["tasks"] if task["type"] == "reuse"]
-    quote = calculate_quote(mockdata.cost_rates(market), mockdata.client_rates(market), new_work, reuse)
+    quote = calculate_quote(
+        basis.costs if basis else mockdata.cost_rates(market),
+        basis.sales if basis else mockdata.client_rates(market), new_work, reuse,
+    )
 
     result = {name: str(value) if isinstance(value, Decimal) else value for name, value in asdict(quote).items()}
     result.pop("margin")
+    if basis:
+        result["rate_card_version"] = basis.version
     return {"currency": currency, "market": market, "margin_percent": str(quote.margin_percent), **result}

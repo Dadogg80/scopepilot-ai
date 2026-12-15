@@ -26,6 +26,7 @@ from .plan_checks import check_plan, repair_overbooking
 from .sizing import EstimateCoverageError, UnknownComponentError, size_estimate
 from .proposal import AGENT_FIELDS, build_dto, check_draft
 from .pricing_tool import price_estimate
+from .company_pricing import CompanyBasis, resolve_reference
 from .volume_answers import confirmed_volumes, scope_volume_conflicts
 
 
@@ -70,8 +71,10 @@ def run_chain(
     previous_result: dict | None = None,
     previous_fingerprints: dict | None = None,
     baseline_meeting: dict | None = None,
+    company_pricing_reference: dict[str, str] | None = None,
 ) -> dict:
     """Run the agents. A proposal is drafted only when both names are given."""
+    basis = resolve_reference(company_pricing_reference)
     run_id = run_id or str(uuid4())
     with telemetry.span("scopepilot.run_chain", {"run.id": run_id}) as current:
         with telemetry.token_totals(current):
@@ -85,6 +88,7 @@ def run_chain(
                     previous_result or {},
                     previous_fingerprints or {},
                     baseline_meeting,
+                    basis,
                 ),
             }
             if customer_name and project_name:
@@ -257,6 +261,7 @@ def _run_steps(
     previous_result: dict,
     previous_fingerprints: dict,
     baseline_meeting: dict | None = None,
+    basis: CompanyBasis | None = None,
 ) -> dict:
     fingerprints: dict[str, str] = {}
     executed: list[str] = []
@@ -511,7 +516,8 @@ def _run_steps(
             return result
     if financial := setting("FINANCIAL_AGENT_NAME", "financial-agent"):
         financial_input = {"market": market, "estimate": estimate, "resource_plan": resource_plan}
-        financial_fingerprint = _fingerprint({**financial_input, "currency": mockdata.pricing_currency()})
+        pricing_context = {"currency": "NOK", "basis": basis.reference()} if basis else {"currency": mockdata.pricing_currency()}
+        financial_fingerprint = _fingerprint({**financial_input, **pricing_context})
         fingerprints["financial"] = financial_fingerprint
         if (
             previous_fingerprints.get("financial") == financial_fingerprint
@@ -521,7 +527,8 @@ def _run_steps(
             reused.append(financial)
         else:
             executed.append(financial)
-            result["financial"] = _price(financial, market, estimate, resource_plan)
+            result["financial"] = (_price(financial, market, estimate, resource_plan, basis=basis)
+                                   if basis else _price(financial, market, estimate, resource_plan))
             result["guard_overrides"] = result["guard_overrides"] + result["financial"].pop("overrides")
     if reviewer := setting("RISK_QUALITY_AGENT_NAME", "risk-quality-agent"):
         review_input = {
@@ -627,14 +634,14 @@ def _check_plan(
     return None if problems else plan
 
 
-def _price(agent_name: str, market: str, estimate: dict, resource_plan: dict | None) -> dict:
+def _price(agent_name: str, market: str, estimate: dict, resource_plan: dict | None, *, basis: CompanyBasis | None = None) -> dict:
     """The amounts come from the calculator. The agent only adds its assessment."""
     quotes = []
 
     def calculate_pricing(**arguments) -> dict:
         if arguments != {"market": market}:
             raise AgentError(f"The financial agent asked for another market than {market!r}")
-        quotes.append(price_estimate(estimate, market))
+        quotes.append(price_estimate(estimate, market, basis=basis) if basis else price_estimate(estimate, market))
         return quotes[-1]
 
     assessment = call_agent(
