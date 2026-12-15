@@ -26,6 +26,7 @@ from .plan_checks import check_plan, repair_overbooking
 from .sizing import EstimateCoverageError, UnknownComponentError, size_estimate
 from .proposal import AGENT_FIELDS, build_dto, check_draft
 from .pricing_tool import price_estimate
+from .volume_answers import confirmed_volumes, scope_volume_conflicts
 
 
 # Scheduling constraints are unstructured in the meeting transcript. Do not guess
@@ -289,6 +290,16 @@ def _run_steps(
             executed,
             reused,
         )
+    volumes = confirmed_volumes(revision_context)
+    if volumes:
+        revision_context = {
+            **revision_context,
+            "confirmed_volume_answers": volumes,
+            "confirmed_volume_instruction": (
+                "Put the exact confirmed counts in the applicable requirements, not only the summary. "
+                "Remove stale counts for the same measure, keeping unrelated constraints unchanged."
+            ),
+        }
     if revision_context.get("clarification_only_revision"):
         revision_context = {
             **revision_context,
@@ -323,6 +334,12 @@ def _run_steps(
     if status not in ("ready", "blocked"):
         raise AgentError(f"The scope agent returned an unknown status: {status!r}")
 
+    volume_issues, unapplied_ids = scope_volume_conflicts(scope, volumes)
+    if volume_issues:
+        status = "blocked"
+        scope["status"] = status
+        scope["blocking_reasons"] = scope.get("blocking_reasons", []) + volume_issues
+
     if added := revision_context.get("owner_confirmed_addition"):
         functional = scope.get("functional_requirements", [])
         all_rows = functional + scope.get("non_functional_requirements", [])
@@ -345,6 +362,10 @@ def _run_steps(
         "scope_requirements": scope,
         "agent_input_fingerprints": fingerprints,
     }
+    if unapplied_ids:
+        result["unapplied_clarification_ids"] = unapplied_ids
+    if volumes:
+        result["verified_volume_answer_ids"] = sorted({item["clarification_id"] for item in volumes} - set(unapplied_ids))
     if status == "blocked":
         result["execution_metrics"] = {"executed": len(executed), "reused": len(reused)}
         result["executed_agents"] = executed
