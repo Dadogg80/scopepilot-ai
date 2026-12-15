@@ -88,7 +88,11 @@ def test_repair_reaches_plan_without_pricing_an_unapproved_component(monkeypatch
 
     monkeypatch.setattr(orchestrator, "setting", settings)
     monkeypatch.setattr(orchestrator, "call_agent", fake_call)
-    monkeypatch.setattr(orchestrator, "_check_plan", lambda *args: {})
+    def checked_plan(plan, estimate, start_date, result, **kwargs):
+        result["resource_plan_problems"] = []
+        return {}
+
+    monkeypatch.setattr(orchestrator, "_check_plan", checked_plan)
     orchestrator.run_chain("Synthetic transcript.")
     assert calls.count("estimation-agent") == 2
     assert calls[-1] == "resource-planning-agent"

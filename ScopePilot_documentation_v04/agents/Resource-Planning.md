@@ -55,6 +55,10 @@ This section mirrors the agent as configured in Foundry Agent Service. This file
 
 **Checks in code:** `backend/scopepilot/plan_checks.py` checks every assignment against `team.json`: known task and person, matching role, assigned hours equal the estimate, working days only, no overbooking or double booking (free hours per week after holidays and bookings), and `hours_per_person` equals the sum of the assignments. A plan that fails is stored with its problems and is not passed to Financial.
 
+For an overbooked preliminary plan, the backend can extend one assignment into later available days, updating the affected phase and project timeline if necessary. It checks exact daily capacity, all recorded task and phase dependencies, and any structured deadline before accepting the change, with a 30-week planning horizon. Because meeting timing constraints are unstructured, timing indications in the transcript or extracted meeting and scope facts disable automatic repair rather than being interpreted as a deadline. This conservative detection cannot establish the meaning of arbitrary language; a person must review scheduling constraints.
+
+If no safe repair is found, the run stops before Financial and Risk & Quality. The blocking reason identifies the affected person, period, planned and available hours, and excess hours. The invalid plan remains available for inspection.
+
 **Instructions (exact text):**
 
 ```

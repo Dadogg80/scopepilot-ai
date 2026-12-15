@@ -8,6 +8,7 @@ from __future__ import annotations
 import copy
 import hashlib
 import json
+import re
 from datetime import date, timedelta
 from uuid import uuid4
 
@@ -21,10 +22,34 @@ from .guards import (
     normalise_counts,
     normalise_plan,
 )
-from .plan_checks import check_plan
+from .plan_checks import check_plan, repair_overbooking
 from .sizing import EstimateCoverageError, UnknownComponentError, size_estimate
 from .proposal import AGENT_FIELDS, build_dto, check_draft
 from .pricing_tool import price_estimate
+
+
+# Scheduling constraints are unstructured in the meeting transcript. Do not guess
+# their meaning when changing individual task dates.
+_TIMING_MENTION = re.compile(
+    r"\d|\b(?:by|before|after|until|deadline|due|deliver|delivery|launch|release|"
+    r"schedule|timeline|milestone|week|month|year|monday|tuesday|wednesday|thursday|friday|"
+    r"før|innen|frist|levering|leveres|lansering|uke|mån(?:ed)?|år|mandag|tirsdag|onsdag|torsdag|fredag)\b",
+    re.IGNORECASE,
+)
+
+
+def _has_unstructured_timing(transcript: str, meeting: dict, scope: dict) -> bool:
+    if _TIMING_MENTION.search(transcript):
+        return True
+    for data, sections in (
+        (meeting, ("requirements", "decisions", "customer_preferences")),
+        (scope, ("functional_requirements", "non_functional_requirements", "dependencies", "assumptions")),
+    ):
+        for section in sections:
+            for item in data.get(section, []):
+                if any(_TIMING_MENTION.search(item.get(key, "")) for key in ("text", "source_quote")):
+                    return True
+    return False
 
 
 def next_monday(today: date) -> date:
@@ -364,7 +389,19 @@ def _run_steps(
             reused,
             previous_value=previous_result.get("resource_plan"),
         )
-        resource_plan = _check_plan(raw_plan, estimate, start_date, result)
+        resource_plan = _check_plan(
+            raw_plan, estimate, start_date, result,
+            allow_repair=not _has_unstructured_timing(transcript, meeting, scope),
+        )
+        if result["resource_plan_problems"]:
+            result.update(
+                status="blocked",
+                blocking_reasons=[f"Resource Planning: {problem}" for problem in result["resource_plan_problems"]],
+                execution_metrics={"executed": len(executed), "reused": len(reused)},
+                executed_agents=executed,
+                reused_agents=reused,
+            )
+            return result
     if financial := setting("FINANCIAL_AGENT_NAME", "financial-agent"):
         financial_input = {"market": market, "estimate": estimate, "resource_plan": resource_plan}
         financial_fingerprint = _fingerprint(financial_input)
@@ -461,13 +498,21 @@ def _apply_review(report: dict, result: dict) -> None:
         ]
 
 
-def _check_plan(plan: dict, estimate: dict, start_date: date, result: dict) -> dict | None:
+def _check_plan(
+    plan: dict, estimate: dict, start_date: date, result: dict, *, allow_repair: bool = True,
+) -> dict | None:
     """A plan that breaks a rule is kept for inspection but never passed on."""
     team = mockdata.team_availability()
     with telemetry.span("resource_plan.check") as check:
         plan, notes = normalise_plan(plan)
         result["guard_overrides"] = result["guard_overrides"] + notes
         problems = check_plan(plan, estimate, team, start_date)
+        if allow_repair and problems and all("overbooked by " in problem for problem in problems):
+            repaired = repair_overbooking(plan, estimate, team, start_date)
+            if repaired is not None:
+                plan = repaired
+                problems = check_plan(plan, estimate, team, start_date)
+                result["guard_overrides"].append("Resource plan: overbooked work moved to available capacity")
         check.set_attribute("resource_plan.problems", len(problems))
     result["resource_plan"] = plan
     result["resource_plan_problems"] = problems
