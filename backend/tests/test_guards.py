@@ -210,6 +210,40 @@ def test_exclusion_changes_require_a_link_to_the_answer(linked):
     assert scope["out_of_scope"] == [changed if linked else exclusion]
 
 
+@pytest.mark.parametrize(
+    ("source_ids", "expected_status"),
+    [([], "blocked"), (["SOQ-2"], "blocked"), (["SOQ-1"], "ready"), (["cl-1"], "ready")],
+)
+def test_new_exclusion_requires_a_link_to_the_submitted_answer(monkeypatch, four_steps, source_ids, expected_status):
+    existing = {"id": "OOS-1", "text": "No native app.", "source_item_ids": ["EXC-1"]}
+    addition = {"id": "OOS-2", "text": "No bulk imports.", "source_item_ids": source_ids}
+    context = {
+        "clarification_only_revision": True,
+        "previous_scope_interpretation": {"out_of_scope": [existing]},
+        "submitted_customer_answers": [{"clarification_id": "cl-1", "answer": "No bulk imports.", "complete": True}],
+        "previous_customer_questions_and_answers": [{"id": "cl-1", "sources": [{"agent_id": "SOQ-1"}]}],
+    }
+    calls = []
+
+    def agent(name, content):
+        calls.append(name)
+        if name == "scope-requirements-agent":
+            return {"status": "ready", "out_of_scope": [addition]}
+        if name == "estimation-agent":
+            return {"tasks": []}
+        return {}
+
+    monkeypatch.setattr(orchestrator, "call_agent", agent)
+    result = orchestrator.run_chain("Synthetic meeting", revision_context=context)
+    assert result["status"] == expected_status
+    assert result["scope_requirements"]["out_of_scope"] == (
+        [existing, addition] if expected_status == "ready" else [existing]
+    )
+    if expected_status == "blocked":
+        assert "without a traceable answer" in result["blocking_reasons"][0]
+        assert "estimation-agent" not in calls
+
+
 def test_conflicting_new_exclusion_blocks_instead_of_silently_restoring_scope():
     requirement = {"id": "FR-1", "text": "Register bookings.", "source_item_ids": ["REQ-1"]}
     context = {
@@ -218,7 +252,7 @@ def test_conflicting_new_exclusion_blocks_instead_of_silently_restoring_scope():
     }
     scope, _ = orchestrator._reconcile_clarification_scope(
         {"status": "ready", "functional_requirements": [],
-         "out_of_scope": [{"id": "OOS-1", "text": "No bookings.", "source_item_ids": ["REQ-1"]}]},
+         "out_of_scope": [{"id": "OOS-1", "text": "No bookings.", "source_item_ids": ["REQ-1", "cl-1"]}]},
         context,
     )
     assert scope["status"] == "blocked"

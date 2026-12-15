@@ -218,7 +218,7 @@ def _reconcile_clarification_scope(scope: dict, context: dict) -> tuple[dict, li
                 notes.append(f"Revision retained unattributed {field} item {old['id']}.")
         for new in current:
             if new["id"] not in prior_ids:
-                if field == "out_of_scope" or answered_sources.intersection(new.get("source_item_ids", [])):
+                if answered_sources.intersection(new.get("source_item_ids", [])):
                     merged.append(new)
                 else:
                     unattributed_addition = True
@@ -242,7 +242,8 @@ def _reconcile_clarification_scope(scope: dict, context: dict) -> tuple[dict, li
     elif unattributed_addition:
         revised["status"] = "blocked"
         revised["blocking_reasons"] = [
-            "A clarification introduced scope or an assumption without a traceable answer. Review the product scope."
+            "A clarification introduced a requirement, assumption, or exclusion without a traceable answer. "
+            "Review the product scope."
         ]
     return revised, notes
 
