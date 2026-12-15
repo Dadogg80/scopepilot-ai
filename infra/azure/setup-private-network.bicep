@@ -6,8 +6,8 @@ targetScope = 'resourceGroup'
 @description('Location of both the new VNet and Container Apps environment; can differ from the PostgreSQL region.')
 param location string
 
-@allowed(['container-apps', 'app-service'])
-@description('Use App Service only if the dedicated Linux plan is approved.')
+@allowed(['container-apps', 'app-service', 'flex'])
+@description('Select the runtime; flex creates only the network for an existing FC1 plan.')
 param hosting string = 'container-apps'
 
 @minLength(3)
@@ -46,7 +46,7 @@ resource appsSubnet 'Microsoft.Network/virtualNetworks/subnets@2024-05-01' = {
       {
         name: 'runtime'
         properties: {
-          serviceName: hosting == 'container-apps' ? 'Microsoft.App/environments' : 'Microsoft.Web/serverFarms'
+          serviceName: hosting == 'app-service' ? 'Microsoft.Web/serverFarms' : 'Microsoft.App/environments'
         }
       }
     ]
@@ -151,7 +151,7 @@ resource dnsGroup 'Microsoft.Network/privateEndpoints/privateDnsZoneGroups@2024-
   }
 }
 
-output runtimeHostId string = hosting == 'container-apps' ? env!.id : plan!.id
+output runtimeHostId string = hosting == 'flex' ? '' : (hosting == 'container-apps' ? env!.id : plan!.id)
 output runtimeSubnetId string = appsSubnet.id
 output endpointId string = endpoint.id
 output privateDnsZoneName string = dns.name
