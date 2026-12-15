@@ -98,6 +98,7 @@ export function BlockedPanel({ run, onRetry, onRevalidate }: {
 }) {
   const groups = groupReasons(run.result?.blocking_reasons ?? []);
   const sources = [...new Set(groups.map((group) => group.source))];
+  const rebuild = run.can_rebuild_scope_proposal || run.can_rebuild_public_proposal;
   const original = run.transcript ?? "";
   const initialOccurrences = locateOccurrences(run.result?.blocking_issues ?? [], original);
   const [text, setText] = useState(original);
@@ -203,14 +204,14 @@ export function BlockedPanel({ run, onRetry, onRevalidate }: {
           ))}
         </ul>
       )}
-      {sources.map((source) => <p key={source} className="help"><strong>{source}:</strong> {source === "Proposal" && run.can_rebuild_scope_proposal ? "The estimate is saved. The revised wording was blocked; rebuild the draft without changing the transcript or running the agents again." : HINTS[source]}</p>)}
+      {sources.map((source) => <p key={source} className="help"><strong>{source}:</strong> {source === "Proposal" && rebuild ? "The estimate is saved. The draft wording was blocked; rebuild it without changing the transcript or running the agents again." : HINTS[source]}</p>)}
       <div className="flex flex-wrap items-center gap-3">
         {run.can_revalidate_proposal && onRevalidate &&
-          <button disabled={busy} onClick={recheck}>{run.can_rebuild_scope_proposal ? "Rebuild draft from saved estimate" : "Recheck saved proposal"}</button>}
+          <button disabled={busy} onClick={recheck}>{rebuild ? "Rebuild draft from saved estimate" : "Recheck saved proposal"}</button>}
         <button disabled={busy} onClick={() => again()}>Run again with the same input</button>
       </div>
       {run.can_revalidate_proposal && onRevalidate &&
-        <p className="help">{run.can_rebuild_scope_proposal ? "Uses the approved wording and confirmed addition with the saved estimate. No agents run, and nothing is approved or sent." : "Rechecks only the saved draft. No agents run, and nothing is approved or sent."}</p>}
+        <p className="help">{run.can_rebuild_scope_proposal ? "Uses the approved wording and confirmed addition with the saved estimate. No agents run, and nothing is approved or sent." : run.can_rebuild_public_proposal ? "Uses the saved scope and price, not the rejected text. The new draft still has to pass the same disclosure check. Nothing is approved or sent." : "Rechecks only the saved draft. No agents run, and nothing is approved or sent."}</p>}
 
       {original && (
         <section aria-labelledby="transcript-issues" className="space-y-3">

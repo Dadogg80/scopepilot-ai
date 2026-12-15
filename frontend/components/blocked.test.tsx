@@ -213,3 +213,14 @@ test("offers rechecking only for an eligible saved draft and does not retry the 
   await waitFor(() => expect(onRevalidate).toHaveBeenCalledTimes(1));
   expect(onRetry).not.toHaveBeenCalled();
 });
+
+test("rebuilds a first offer from saved scope and price, not the rejected wording", async () => {
+  const onRevalidate = vi.fn(async () => {});
+  const onRetry = vi.fn(async () => {});
+  render(<BlockedPanel run={makeRun({ can_revalidate_proposal: true, can_rebuild_public_proposal: true })}
+    onRetry={onRetry} onRevalidate={onRevalidate} />);
+  expect(screen.getByText(/saved scope and price, not the rejected text/)).toBeTruthy();
+  fireEvent.click(screen.getByRole("button", { name: "Rebuild draft from saved estimate" }));
+  await waitFor(() => expect(onRevalidate).toHaveBeenCalledTimes(1));
+  expect(onRetry).not.toHaveBeenCalled();
+});

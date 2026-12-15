@@ -43,7 +43,7 @@ from .config import setting
 from .contract import contract_draft_path, create_contract, read_contract
 from .orchestrator import run_chain
 from .pricing_tool import MARKETS
-from .proposal import build_dto, check_draft, render
+from .proposal import build_dto, check_draft, draft_from_public_basis, render
 from .proposal_revision import correction_preview, implementation_checklist
 from .transcription import as_text, transcribe
 
@@ -1014,6 +1014,22 @@ def _scope_recovery_candidate(state: dict) -> bool:
     )
 
 
+def _public_recovery_candidate(state: dict) -> bool:
+    result = state.get("result") or {}
+    proposal = result.get("proposal") or {}
+    draft = proposal.get("draft") or {}
+    return bool(
+        not (state.get("input") or {}).get("scope_change")
+        and (result.get("estimation") or {}).get("tasks")
+        and result.get("resource_plan")
+        and not result.get("resource_plan_problems")
+        and (result.get("financial") or {}).get("pricing")
+        and isinstance(draft, dict) and draft.get("status") == "draft" and not draft.get("warnings")
+        and any(isinstance(problem, str) and problem.startswith("forbidden wording: ")
+                for problem in proposal.get("problems") or [])
+    )
+
+
 def _has_recheckable_proposal(state: dict) -> bool:
     result = state.get("result") or {}
     proposal = result.get("proposal") or {}
@@ -1028,7 +1044,8 @@ def _has_recheckable_proposal(state: dict) -> bool:
         and isinstance(problems, list) and bool(problems)
         and all(isinstance(problem, str) and (
             problem.startswith("unsupported functional wording: ")
-            or (_scope_recovery_candidate(state) and problem.startswith("forbidden wording: "))
+            or ((_scope_recovery_candidate(state) or _public_recovery_candidate(state))
+                and problem.startswith("forbidden wording: "))
         ) for problem in problems)
         and result.get("blocking_reasons") == [f"Proposal: {problem}" for problem in problems]
     )
@@ -1095,6 +1112,7 @@ def revalidate_proposal(run_id: str) -> dict:
                 customer_name=source["input"]["customer_name"], project_name=source["input"]["project_name"],
                 today=quote_date, version=approvals.next_version(store, lineage_id) if baseline else "1",
                 project_id=f"P-{source_id[:8]}",
+                preserve_requirement_text=(result.get("confirmed_scope_deliverable") or {}).get("text") if baseline else None,
             )
             if dto["valid_until"] != expires.isoformat():
                 raise HTTPException(409, "The validity settings changed. The stored offer was not changed.")
@@ -1117,6 +1135,10 @@ def revalidate_proposal(run_id: str) -> dict:
                     "price": f"{dto['price']['currency']} {dto['price']['total_price']}, excluding VAT.",
                     "timeline": "Preliminary, as stated in the proposal.",
                 }
+            elif _public_recovery_candidate(source):
+                # Never publish the model's rejected prose. The entire saved
+                # public basis still passes through the same disclosure gate.
+                draft = draft_from_public_basis(dto)
             document, problems = check_draft(draft, dto, pricing)
         except (KeyError, TypeError, ValueError):
             raise HTTPException(409, "The saved proposal is incomplete. No proposal was created.") from None
@@ -1463,6 +1485,7 @@ def get_run(run_id: str) -> dict:
     saved_basis = {**state, "input": given}
     state["can_revalidate_proposal"] = _has_recheckable_proposal(saved_basis)
     state["can_rebuild_scope_proposal"] = state["can_revalidate_proposal"] and _scope_recovery_candidate(saved_basis)
+    state["can_rebuild_public_proposal"] = state["can_revalidate_proposal"] and _public_recovery_candidate(saved_basis)
     return state
 
 

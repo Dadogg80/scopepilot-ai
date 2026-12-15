@@ -367,7 +367,7 @@ def _run_steps(
         resource_plan = _check_plan(raw_plan, estimate, start_date, result)
     if financial := setting("FINANCIAL_AGENT_NAME", "financial-agent"):
         financial_input = {"market": market, "estimate": estimate, "resource_plan": resource_plan}
-        financial_fingerprint = _fingerprint(financial_input)
+        financial_fingerprint = _fingerprint({**financial_input, "currency": mockdata.pricing_currency()})
         fingerprints["financial"] = financial_fingerprint
         if (
             previous_fingerprints.get("financial") == financial_fingerprint
@@ -427,6 +427,7 @@ def _propose(result: dict, customer_name: str, project_name: str, version: str) 
         today=date.today(),
         version=version,
         project_id=f"P-{result['run_id'][:8]}",
+        preserve_requirement_text=(result.get("confirmed_scope_deliverable") or {}).get("text"),
     )
     draft = call_agent(agent_name, {key: dto[key] for key in AGENT_FIELDS})
     if added := result.get("confirmed_scope_deliverable"):

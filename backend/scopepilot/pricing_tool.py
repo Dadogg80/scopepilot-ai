@@ -12,7 +12,6 @@ from decimal import Decimal
 from . import mockdata
 from .pricing import WorkLine, calculate_quote
 
-CURRENCY = "EUR"
 MARKETS = ("NO-UK", "ES-IT")
 
 # The same definition must be added to the financial agent in Foundry.
@@ -42,6 +41,7 @@ TOOL_DEFINITION = {
 
 def price_estimate(estimate: dict, market: str) -> dict:
     """Run the calculator on a checked estimate. Amounts are exact decimal strings."""
+    currency = mockdata.pricing_currency()
     new_work = [
         WorkLine(task["role"], Decimal(task["hours"]))
         for task in estimate["tasks"]
@@ -52,4 +52,4 @@ def price_estimate(estimate: dict, market: str) -> dict:
 
     result = {name: str(value) if isinstance(value, Decimal) else value for name, value in asdict(quote).items()}
     result.pop("margin")
-    return {"currency": CURRENCY, "market": market, "margin_percent": str(quote.margin_percent), **result}
+    return {"currency": currency, "market": market, "margin_percent": str(quote.margin_percent), **result}

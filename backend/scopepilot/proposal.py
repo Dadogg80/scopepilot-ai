@@ -27,6 +27,13 @@ ROLE_NAMES = {
     "senior": "Senior developer", "mid": "Developer", "junior": "Junior developer",
     "designer": "Designer", "tester": "Tester", "pm": "Project manager",
 }
+_QUOTE_CURRENCY = r"(?<![a-z])(?:EUR|NOK|SEK|DKK|GBP|USD|CHF|CAD|AUD|€|£|\$)(?![a-z])"
+_QUOTE_MONEY = re.compile(
+    rf"(?P<first>{_QUOTE_CURRENCY})\s*(?P<prefix_amount>\d+(?:\.\d+)?)|"
+    rf"(?<![\d.,])(?P<suffix_amount>\d+(?:\.\d+)?)\s*(?P<last>{_QUOTE_CURRENCY})",
+    re.IGNORECASE,
+)
+_CURRENCY_SYMBOLS = {"€": "EUR", "£": "GBP", "$": "USD"}
 
 # Actual disclosure language remains forbidden. Product terminology is checked
 # separately against the customer-facing requirements in the DTO.
@@ -122,6 +129,49 @@ _FEATURE_CLAIM = re.compile(
     r"(?:costs?|margins?|risks?|salar(?:y|ies)|rates?|findings?)\b",
     re.IGNORECASE,
 )
+
+# These are product capabilities, not the supplier's actual financial data.
+# Only rephrase recognisable capability clauses, preserving the actual scope.
+_PUBLIC_CAPABILITY_ALIASES = tuple((re.compile(pattern, re.IGNORECASE), replacement) for pattern, replacement in (
+    (r"\bfixed monthly costs, hourly rates, and target margin\b",
+     "fixed monthly expense settings, billing settings per hour, and target profitability settings"),
+    (r"\binternal (?:fixed monthly cost|fixed monthly costs) follows the person\b",
+     "fixed monthly expense settings belong to each person"),
+    (r"\ban? internal cost overview with traceability\b", "a restricted financial overview with traceability"),
+    (r"\bseparate hourly rates\b", "separate billing settings per hour"),
+    (r"\bshow clear new build estimates rather than unjustified discounts\b", "show clear new-build estimates when reuse is not confirmed"),
+))
+_INTERNAL_ALLOCATION_EXCLUSION = re.compile(
+    r"(?:No internal cost distribution between projects included in this delivery|"
+    r"Distribution of (?:internal )?fixed monthly cost between projects is out of scope"
+    r"(?: and must be shown as a separate decision, not guessed or used in pricing)?)\.?",
+    re.IGNORECASE,
+)
+_OFFER_PUBLIC_BOUNDARY = re.compile(
+    r"(Offer must be professional with deliveries and prices); internal costs or margin calculations are not included in customer offers\.?",
+    re.IGNORECASE,
+)
+_SUPPLIER_FINANCIAL_CONTEXT = re.compile(
+    r"\d|\b(?:our|supplier['’]s|vendor['’]s|actual|confidential|current)\b", re.IGNORECASE,
+)
+
+
+def public_scope_text(text: str) -> str:
+    """Project known clauses into public language without removing source scope.
+
+    Keep unknown wording unchanged so validation can flag it. In particular, a
+    number or language about the supplier makes a clause ineligible even if
+    it also uses one of the recognised capability names.
+    """
+    if _INTERNAL_ALLOCATION_EXCLUSION.fullmatch(text.strip()):
+        return "Allocation of fixed monthly expenses across projects is excluded from this delivery."
+    if match := _OFFER_PUBLIC_BOUNDARY.fullmatch(text.strip()):
+        return match[1] + "."
+    if _SUPPLIER_FINANCIAL_CONTEXT.search(text):
+        return text
+    for pattern, replacement in _PUBLIC_CAPABILITY_ALIASES:
+        text = pattern.sub(replacement, text)
+    return text
 
 
 def _feature_concept(term: str) -> str:
@@ -276,6 +326,7 @@ def build_dto(
     today: date,
     version: str = "1",
     project_id: str = "",
+    preserve_requirement_text: str | None = None,
 ) -> dict:
     """Copy exactly the customer-facing fields. Nothing else may be added here."""
     requirements = scope.get("functional_requirements", []) + scope.get("non_functional_requirements", [])
@@ -293,8 +344,9 @@ def build_dto(
         "date": today.isoformat(),
         "valid_until": (today + timedelta(days=profile["validity_days"])).isoformat(),
         "proposal_version": version,
-        "requirements": [item["text"] for item in requirements],
-        "exclusions": [item["text"] for item in scope.get("out_of_scope", [])],
+        "requirements": [item["text"] if item["text"] == preserve_requirement_text else public_scope_text(item["text"])
+                         for item in requirements],
+        "exclusions": [public_scope_text(item["text"]) for item in scope.get("out_of_scope", [])],
         "assumptions": [item["text"] for item in scope.get("assumptions", [])],
         "timeline": {
             "start_date": timeline.get("start_date"),
@@ -317,6 +369,20 @@ def build_dto(
 
 def bullets(items: list[str]) -> str:
     return "\n".join(f"- {item}" for item in items) or "- None"
+
+
+def draft_from_public_basis(dto: dict) -> dict:
+    """Build a neutral draft from saved scope and pricing, not blocked model prose."""
+    price = dto["price"]
+    return {
+        "status": "draft",
+        "warnings": [],
+        "summary": "This proposal describes the project scope and delivery terms.",
+        "scope_deliverables": list(dto["requirements"]),
+        "price_total": price["total_price"],
+        "price": f"{price['currency']} {price['total_price']}, excluding VAT.",
+        "timeline": "Preliminary, as stated in the proposal.",
+    }
 
 
 def team_rows(team: list[dict]) -> str:
@@ -379,15 +445,14 @@ def disclosure_problems(document: str, dto: dict, pricing: dict) -> list[str]:
         if name != "total_price" and re.fullmatch(r"\d+\.\d\d", str(value)) and float(value):
             if value != total and re.search(rf"(?<![\d.]){re.escape(value)}(?!\d)", plain):
                 problems.append(f"internal amount ({name})")
-    amounts = re.findall(
-        r"(?:EUR|€)\s*(\d+(?:\.\d+)?)|"
-        r"(?<![\d.-])(\d+\.\d\d)(?![\d.])|"
-        r"(?<![\d.,])(\d[\d,.]*)(?:\s*(?:EUR|€))(?!\w)",
-        plain,
-        re.IGNORECASE,
-    )
-    for values in amounts:
-        amount = next(value for value in values if value)
+    currency = dto["price"]["currency"]
+    for match in _QUOTE_MONEY.finditer(plain):
+        code = (match["first"] or match["last"]).upper()
+        if _CURRENCY_SYMBOLS.get(code, code) != currency:
+            problems.append(f"currency other than the approved price: {code}")
+    monetary_amounts = [match["prefix_amount"] or match["suffix_amount"] for match in _QUOTE_MONEY.finditer(plain)]
+    amounts = re.findall(r"(?<![\d.-])\d+\.\d\d(?![\d.])", plain)
+    for amount in dict.fromkeys(monetary_amounts + amounts):
         if amount != total:
             problems.append(f"amount other than the price: {amount}")
 
