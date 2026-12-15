@@ -31,3 +31,24 @@ _This agent is new in V4. V3 had no corresponding specification._
 ## MVP status (12 December 2026)
 
 Optional in the MVP. Runs at first start-up and when needed, outside the normal flow. Hand-written mock files replace it for now.
+
+## Company and pricing proposal contract (app v1)
+
+The app's `company-pricing-proposal/v1` is a **proposal**, not a change to the deployed `setup-agent` v2 response schema. The preview and mapper do not call Foundry. V2's existing response envelope remains unchanged: `result.proposedRecords` contains `{ key, value, sourceReference }`, all strings. The mapper retains the complete original envelope (including its status, source references, approval flag and other metadata) and returns the typed proposal, validation issues and unmapped records separately. Neither an agent status nor `approvalRequired: false` is owner approval. The proposal always carries `approval: "owner_required"`; only a future owner-authorised workflow can approve configuration.
+
+The mapper recognises the following exact, case-sensitive keys. These are an app-side mapping convention, not a claim that v2 is constrained to generate these keys. Other keys remain in `unmappedRecords` with their values and references intact; they are not guessed or interpreted.
+
+| V2 record key | App proposal field | Interpretation |
+| --- | --- | --- |
+| `company.name` | `company.name` | Required nonblank company name. |
+| `company.address` | `company.address` | Optional; a particular document workflow may require it. |
+| `company.registrationNumber` | `company.registrationNumber` | Optional; a particular document workflow may require it. |
+| `rateCard.currency` | `rateCard.currency` | Must explicitly be `NOK`. There is one card with `intendedStatus: "active"`; this is not activation. |
+| `rateCard.roles.<id>.role` | `rateCard.roles[].role` | Required, unique, case-insensitive role name. An ID contains only ASCII letters, digits, `_` or `-`; all records with the same ID describe one role. |
+| `rateCard.roles.<id>.hourlySalesRate` | `rateCard.roles[].hourlySalesRate` | Positive hourly **sales** rate as a finite decimal, without currency symbols, separators, exponent or sign. At least one role is required. |
+| `rateCard.roles.<id>.currency` | `rateCard.roles[].currency` | Must explicitly be `NOK` for each role; missing currency is unknown, not inferred from the card. |
+| `targetMarginPercent` | `targetMarginPercent` | Decimal percentage from 0 inclusive to 100 exclusive. If the record is absent, suggest 35 with `origin: "suggested_default"`; an explicit blank or invalid record remains unknown and blocks review. |
+
+Every mapped field retains `rawValue` and `sourceReference`; missing or blank values have `value: null`, and a missing record has both `rawValue` and `sourceReference` set to `null`. Invalid numeric input also has `value: null` but retains its original raw string and source. An empty source reference becomes `null`. Duplicate recognised keys are blocking issues, rather than a choice between conflicting values; the unchanged envelope retains every record and reference. Owner edits clear the edited field's source reference. The suggested margin is editable and unapproved.
+
+A proposal is ready for owner review only when its validation issues are empty. This is not authorisation to persist it or use it for pricing. Rates must never be invented, converted, mixed across currencies or relabelled; replacing a non-NOK rate clears the old amount and requires a newly supplied NOK amount. Existing pricing and persisted data are unaffected. Team capacity, internal monthly costs and the component library are outside this contract.
