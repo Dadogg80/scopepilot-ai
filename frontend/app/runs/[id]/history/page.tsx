@@ -3,12 +3,16 @@
 import Link from "next/link";
 import { useParams } from "next/navigation";
 import { useEffect, useState } from "react";
+import { EarlierProjectRuns } from "@/components/project-versions";
+import { useWorkspaceRuns } from "@/components/sidebar";
+import { otherProjectSeries } from "@/lib/project-navigation";
 import { VersionHistory } from "@/components/version-history";
 import { ErrorNote } from "@/components/ui";
 import { api, type Run } from "@/lib/api";
 
 export default function RunHistoryPage() {
   const { id } = useParams<{ id: string }>();
+  const summaries = useWorkspaceRuns();
   const [run, setRun] = useState<Run | null>(null);
   const [error, setError] = useState("");
 
@@ -40,6 +44,7 @@ export default function RunHistoryPage() {
         <p className="help">{run.customer_name || `Run ${run.id.slice(0, 8)}`}{run.project_name ? ` · ${run.project_name}` : ""}</p>
       </header>
       <VersionHistory history={run.lineage_history ?? []} currentRunId={run.id} />
+      <EarlierProjectRuns runs={otherProjectSeries(run, summaries)} />
     </div>
   );
 }

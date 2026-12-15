@@ -7,7 +7,8 @@ import { Kpi } from "@/components/charts";
 import { BlockedPanel } from "@/components/blocked";
 import { OpenQuestions } from "@/components/open-questions";
 import { ProjectVersions } from "@/components/project-versions";
-import { historyStatus } from "@/lib/project-navigation";
+import { useWorkspaceRuns } from "@/components/sidebar";
+import { historyStatus, otherProjectSeries } from "@/lib/project-navigation";
 import { Pipeline } from "@/components/pipeline";
 import { stepResult } from "@/components/results";
 import { AGENTS, Steps } from "@/components/steps";
@@ -19,6 +20,7 @@ import { money } from "@/lib/format";
 export default function RunDetail() {
   const { id } = useParams<{ id: string }>();
   const router = useRouter();
+  const summaries = useWorkspaceRuns();
   const [run, setRun] = useState<Run | null>(null);
   const [now, setNow] = useState(() => Date.now());
   const [error, setError] = useState("");
@@ -102,7 +104,7 @@ export default function RunDetail() {
         <Pipeline steps={run.steps} /></>}
       </header>
 
-      <ProjectVersions history={history} selectedId={run.id} />
+      <ProjectVersions history={history} selectedId={run.id} otherRuns={otherProjectSeries(run, summaries)} />
 
       {revision && <section className="card space-y-3" aria-label="Scope revision comparison">
         <h2>Scope revision comparison</h2>

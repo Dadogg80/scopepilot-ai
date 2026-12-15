@@ -1,8 +1,8 @@
 import { cleanup, render, screen, within } from "@testing-library/react";
 import { afterEach, expect, test } from "vitest";
 import { ProjectVersions } from "./project-versions";
-import { historyStatus } from "@/lib/project-navigation";
-import type { LineageEntry } from "@/lib/api";
+import { historyStatus, otherProjectSeries } from "@/lib/project-navigation";
+import type { LineageEntry, RunSummary } from "@/lib/api";
 
 afterEach(cleanup);
 const first: LineageEntry = {
@@ -36,4 +36,17 @@ test("a failed or queued replacement cannot close its parent or change an approv
     .toBe("awaiting_approval");
   expect(historyStatus({ ...pending, approval_status: "superseded" }, [pending, revision])).toBe("superseded");
   expect(historyStatus({ ...first, approval_status: "approved" }, [first, revision])).toBe("approved");
+});
+
+
+test("older independently started runs are reachable without changing their status or lineage", () => {
+  const base = { id: "current", lineage_id: "series-one", customer_name: "Fictional", project_name: "Same project",
+    total_price: null, currency: null, status: "awaiting_approval", created_at: "2026-12-13T10:00:00Z" };
+  const old = { ...base, id: "another-series", lineage_id: "series-two", approval_status: "approved", status: "approved",
+    created_at: "2026-12-10T10:00:00Z" };
+  const others = otherProjectSeries(base, [base, old, {...old, id:"hidden", visibility:"trash"}] as RunSummary[]);
+  expect(others).toEqual([old]);
+  render(<ProjectVersions history={[revision]} selectedId="current" otherRuns={others} />);
+  const link = screen.getByRole("link", { name: /Run another-.*Approved/ });
+  expect(link.getAttribute("href")).toBe("/runs/another-series");
 });

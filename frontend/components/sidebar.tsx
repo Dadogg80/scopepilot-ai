@@ -2,11 +2,14 @@
 
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from "react";
 import { useSettings } from "@/components/settings-context";
 import { ThemeToggle } from "@/components/theme";
 import { api, type RunSummary } from "@/lib/api";
 import { projectNavigationGroups, versionStatusLabel } from "@/lib/project-navigation";
+
+const WorkspaceRuns = createContext<RunSummary[]>([]);
+export function useWorkspaceRuns() { return useContext(WorkspaceRuns); }
 
 function atRun(path: string, id: string) {
   return path === `/runs/${id}` || path.startsWith(`/runs/${id}/`);
@@ -103,7 +106,7 @@ export function Sidebar({ children }: { children?: ReactNode }) {
         </nav>
         <div className="mt-4 border-t border-line pt-4"><ThemeToggle /></div>
       </aside>
-      {children}
+      <WorkspaceRuns.Provider value={runs}>{children}</WorkspaceRuns.Provider>
     </div>
   );
 }
