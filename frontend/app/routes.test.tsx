@@ -34,7 +34,7 @@ test("home presents the workflow without mounting workspace data access", () => 
   expect(screen.getByRole("heading", { name: /from meeting to proposal/i })).toBeTruthy();
   expect(screen.getAllByRole("link", { name: /open workspace/i })).toHaveLength(1);
   expect(screen.getByRole("link", { name: /open workspace/i }).getAttribute("href")).toBe("/workspace");
-  expect(screen.queryByRole("navigation", { name: "Runs" })).toBeNull();
+  expect(screen.queryByRole("navigation", { name: "Projects" })).toBeNull();
   expect(api).not.toHaveBeenCalled();
   expect(fetch).not.toHaveBeenCalled();
   expect(listDrafts).not.toHaveBeenCalled();
@@ -49,7 +49,7 @@ test("workspace loads the dashboard and existing direct routes retain the app sh
   navigation.path = "/runs/example/review";
   rerender(<AppShell><p>Direct review route</p></AppShell>);
   expect(screen.getByText("Direct review route")).toBeTruthy();
-  expect(screen.getByRole("navigation", { name: "Runs" })).toBeTruthy();
+  expect(screen.getByRole("navigation", { name: "Projects" })).toBeTruthy();
 });
 
 test("returning home removes workspace data and does not request it again", async () => {

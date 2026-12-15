@@ -15,28 +15,23 @@ vi.mock("@/lib/api", () => ({ api: vi.fn() }));
 
 const run = (id: string, created_at: string, extra: Partial<RunSummary> = {}): RunSummary => ({
   id, created_at, customer_name: "Example customer", project_name: "Example project",
-  status: "blocked", total_price: null, currency: null, ...extra,
+  status: "blocked", lineage_id: "example-lineage", total_price: null, currency: null, ...extra,
 });
 const records = [
   run("old", "2026-12-13T10:00:00Z"),
   run("new", "2026-12-14T10:00:00Z", { status: "running" }),
   run("archived", "2026-12-14T11:00:00Z", { visibility: "archived" }),
   run("trash", "2026-12-14T12:00:00Z", { visibility: "trash" }),
-  run("other", "2026-12-12T10:00:00Z", { project_name: "Other project" }),
+  run("other", "2026-12-12T10:00:00Z", { project_name: "Other project", lineage_id: "other-lineage" }),
 ];
 afterEach(() => { cleanup(); vi.resetAllMocks(); route.path = "/workspace"; });
 
-test("groups active runs by project and collapses older history", async () => {
+test("shows exactly one link per project and never nests past runs in navigation", async () => {
   vi.mocked(api).mockResolvedValue(records);
   render(<Sidebar />);
   const latest = await screen.findByRole("link", { name: /Example project/ });
   expect(latest.getAttribute("href")).toBe("/runs/new");
-  const disclosure = screen.getByText("Previous runs (1)").closest("details")!;
-  expect(disclosure.open).toBe(false);
-  fireEvent.click(screen.getByText("Previous runs (1)"));
-  // jsdom does not consistently implement the native summary click default.
-  disclosure.open = true;
-  expect(disclosure.querySelector('a[href="/runs/old"]')).not.toBeNull();
+  expect(document.querySelector('a[href="/runs/old"]')).toBeNull();
   expect(document.querySelector('a[href="/runs/archived"]')).toBeNull();
   expect(document.querySelector('a[href="/runs/trash"]')).toBeNull();
   expect(screen.getByRole("link", { name: "Dashboard" }).getAttribute("href")).toBe("/workspace");
@@ -45,12 +40,31 @@ test("groups active runs by project and collapses older history", async () => {
   expect(screen.getByRole("link", { name: /Other project/ })).toBeTruthy();
 });
 
-test("opens history when visiting an older run", async () => {
+test("keeps the project highlighted when reading an older version", async () => {
   route.path = "/runs/old";
   vi.mocked(api).mockResolvedValue(records);
   render(<Sidebar />);
-  await screen.findByText("Previous runs (1)");
-  const selected = document.querySelector('a[href="/runs/old"]')!;
-  expect(selected.getAttribute("aria-current")).toBe("page");
-  expect(selected.closest("details")?.open).toBe(true);
+  const project = await screen.findByRole("link", { name: /Example project/ });
+  expect(project.getAttribute("data-project-current")).toBe("true");
+  expect(project.getAttribute("href")).toBe("/runs/new");
+  expect(project.getAttribute("aria-current")).toBeNull();
+});
+
+test("unrelated projects with matching names are not merged", async () => {
+  vi.mocked(api).mockResolvedValue([...records, run("independent", "2026-12-15T10:00:00Z", { lineage_id: "independent" })]);
+  render(<Sidebar />);
+  await screen.findByRole("link", { name: /Other project/ });
+  expect(screen.getAllByRole("link", { name: /Example project/ }).map((link) => link.getAttribute("href")))
+    .toEqual(["/runs/independent", "/runs/new"]);
+});
+
+test("mobile menu can be opened and closed with Escape", async () => {
+  vi.mocked(api).mockResolvedValue([]);
+  render(<Sidebar />);
+  const menu = screen.getByRole("button", { name: "Menu" });
+  fireEvent.click(menu);
+  expect(menu.getAttribute("aria-expanded")).toBe("true");
+  fireEvent.keyDown(screen.getByRole("navigation", { name: "Projects" }), { key: "Escape" });
+  expect(menu.getAttribute("aria-expanded")).toBe("false");
+  expect(document.activeElement).toBe(menu);
 });

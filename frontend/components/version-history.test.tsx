@@ -32,7 +32,7 @@ test("version history exposes status, lineage links, and the current page access
   const list = screen.getByRole("list", { name: "Proposal version history" });
   expect(list.querySelectorAll("li")).toHaveLength(2);
   expect(list.querySelector("li")?.textContent).toContain("Version 1");
-  expect(screen.getByText("Superseded")).toBeTruthy();
+  expect(screen.getByText("Replaced")).toBeTruthy();
   expect(screen.getByText("Replaces run previous")).toBeTruthy();
   expect(screen.getByRole("link", { name: /open this run, run current-/i }).getAttribute("aria-current")).toBe("true");
   expect(screen.getByRole("link", { name: /open this version, run previous$/i })).toBeTruthy();

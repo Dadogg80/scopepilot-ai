@@ -38,3 +38,9 @@ P1 design can be reviewed alongside P0; do not bundle the visual shell with a li
 ## First implementation proposal, when approved
 
 Make the product entry and owner workspace split a small, reviewable UI-only change. Use synthetic sample content, keep the working dashboard intact behind access protection, and test both routes and existing authorised links. In parallel planning, keep a separate backend owner-path backlog for scope preservation, capacity and native quote currency. Do not provision infrastructure, enable invitations or wire agents from this roadmap PR.
+
+### Project-first workspace navigation
+
+The workspace header and project rail are separate, quiet surfaces. The rail links only to the newest active run in each project lineage. Historical runs stay reachable from the compact version list on the run page and the full history page, not from the rail. Keep unrelated lineages separate even when customer and project labels match. Archived and trashed runs have dedicated dashboard sections.
+
+Never close a pending decision merely because a new run starts. A successfully produced replacement uses the existing proposal supersession and audit flow. A historical execution without a proposal is displayed as Replaced if its next revision produces a valid offer; a queued, blocked or failed revision does not close it. No historical data is deleted.

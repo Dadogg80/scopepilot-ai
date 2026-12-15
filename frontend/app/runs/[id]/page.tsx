@@ -6,6 +6,8 @@ import { useEffect, useState } from "react";
 import { Kpi } from "@/components/charts";
 import { BlockedPanel } from "@/components/blocked";
 import { OpenQuestions } from "@/components/open-questions";
+import { ProjectVersions } from "@/components/project-versions";
+import { historyStatus } from "@/lib/project-navigation";
 import { Pipeline } from "@/components/pipeline";
 import { stepResult } from "@/components/results";
 import { AGENTS, Steps } from "@/components/steps";
@@ -75,7 +77,9 @@ export default function RunDetail() {
   const done = AGENTS.filter(([name]) => run.steps.some((s) => s.name === name && s.status === "done")).length;
   const times = run.steps.flatMap((s) => [s.started_at, s.ended_at]).filter(Boolean).map((t) => Date.parse(t as string));
   const elapsed = times.length ? Math.round(((active ? now : Math.max(...times)) - Math.min(...times)) / 1000) : 0;
-  const status = run.approval_status ?? run.status;
+  const history = run.lineage_history ?? [];
+  const entry = history.find((version) => version.id === run.id);
+  const status = entry ? historyStatus(entry, history) : run.approval_status ?? run.status;
   const pricing = run.result?.financial?.pricing;
   const revision = run.result?.scope_revision;
   const totals = run.result?.estimation?.totals;
@@ -97,6 +101,8 @@ export default function RunDetail() {
         </div>
         <Pipeline steps={run.steps} /></>}
       </header>
+
+      <ProjectVersions history={history} selectedId={run.id} />
 
       {revision && <section className="card space-y-3" aria-label="Scope revision comparison">
         <h2>Scope revision comparison</h2>
@@ -137,9 +143,9 @@ export default function RunDetail() {
       )}
 
       {error && <ErrorNote>{error}</ErrorNote>}
-      {(run.status === "failed" || run.status === "blocked") &&
+      {status !== "superseded" && (run.status === "failed" || run.status === "blocked") &&
         <BlockedPanel key={run.id} run={run} onRetry={retry} onRevalidate={revalidate} />}
-      {!active && <OpenQuestions key={run.id} run={run} onRerun={(answers, reopenings, deferrals) => retry(undefined, answers, reopenings, deferrals)} />}
+      {!active && status !== "superseded" && <OpenQuestions key={run.id} run={run} onRerun={(answers, reopenings, deferrals) => retry(undefined, answers, reopenings, deferrals)} />}
 
       <Steps steps={run.steps} now={now} detail={(name) => stepResult(name, run.result)} />
     </div>

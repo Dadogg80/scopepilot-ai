@@ -106,3 +106,41 @@ button.tab[aria-selected="true"] { @apply border-accent bg-tint; }
 @keyframes flow { to { background-position: 200% 0; } }
 .flowing { background: linear-gradient(90deg, var(--color-line) 25%, var(--color-accent) 50%, var(--color-line) 75%); background-size: 200% 100%; animation: flow 1.2s linear infinite; }
 @media (prefers-reduced-motion: reduce) { .flowing { animation: none; } }
+
+
+/* The workspace shell uses quiet surfaces; colour is reserved for decisions. */
+.workspace-frame {
+  --workspace-header: 4rem;
+  --workspace-chrome: #faf9f7;
+  --workspace-control: #292927;
+  --workspace-control-text: #fff;
+  --workspace-selected: #e9e7e3;
+}
+.dark .workspace-frame {
+  --workspace-chrome: #1c1d21;
+  --workspace-control: #eeece7;
+  --workspace-control-text: #252525;
+  --workspace-selected: #37383c;
+}
+.workspace-top {
+  @apply sticky top-0 z-20 flex items-center justify-between gap-2 border-b border-line px-4 sm:px-6;
+  min-height: var(--workspace-header);
+  background: var(--workspace-chrome);
+}
+.workspace-rail {
+  @apply border-b border-line p-4;
+  background: var(--workspace-chrome);
+}
+.workspace-menu { background: transparent; color: var(--color-ink); }
+.workspace-new { background: var(--workspace-control); color: var(--workspace-control-text); }
+.workspace-new:hover { opacity: .85; }
+.workspace-link { @apply block min-h-11 rounded-md px-3 py-2.5 text-sm leading-5; }
+.workspace-link:hover, .workspace-link[aria-current="page"], .workspace-link[data-project-current] {
+  background: var(--workspace-selected);
+}
+.workspace-content { min-width: 0; }
+@media (min-width: 768px) {
+  .workspace-frame { display: grid; grid-template-columns: 15rem minmax(0, 1fr); align-items: start; }
+  .workspace-top { grid-column: 1 / -1; }
+  .workspace-rail { position: sticky; top: var(--workspace-header); min-height: calc(100vh - var(--workspace-header)); max-height: calc(100vh - var(--workspace-header)); overflow-y: auto; border-bottom: 0; border-inline-end: 1px solid var(--color-line); }
+}
