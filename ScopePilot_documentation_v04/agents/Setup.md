@@ -67,3 +67,11 @@ Foundry Setup version 5 uses the strict response format `setup_agent_result_v3`.
 ### Owner decision — 15 December 2026
 
 The owner approved the six company-standard NOK hourly sales rates for use. The approved values are kept outside GitHub. This is a business approval, not an indication that the app has stored or activated the card. Do not ask the owner to re-approve unchanged amounts. The card is not in use yet; validate, store and version it, then verify use in new quotes against a separately configured native NOK cost basis. Do not relabel EUR costs or reprice prior proposals. Do not infer approval of any other settings from approval of the rates.
+
+### Approved direction: first-run resource costing (15 December 2026)
+
+Ask how many resources the company has and work through one person at a time. Record a stable person identity, professional roles, capacity and agreed pay or monthly cost. A resource does not need an application account.
+
+For employees, request agreed gross pay and the relevant company assumptions. A deterministic calculation shows the employer cost breakdown (holiday pay, employer contributions, pension and relevant extras). If the owner gives net take-home pay, clarify and ask for gross pay instead of guessing a tax amount. For contractors, use the agreed invoice cost. If an entered amount already includes employer charges, identify it as such and do not add them again. Show inputs, assumptions and the monthly total; require explicit confirmation before saving.
+
+Internal cost belongs to the person; the customer hourly sales rate belongs to the role on the work item. No user-facing prerequisite to supply a separate internal rate card. PR #32 is interim server-side plumbing and does not implement this onboarding or the conversion to a future estimate input. Fixed monthly cost allocation across concurrent projects remains an open, separate decision; do not report allocated project margin until settled.

@@ -10,6 +10,15 @@ from decimal import Decimal
 WORKING_DAYS = 5
 
 
+def _qualified_roles(person: dict) -> tuple[str, ...] | list[str]:
+    """Accept the shared profile shape without changing legacy single-role fixtures."""
+    return person["roles"] if "roles" in person else (person["role"],)
+
+
+def _weekly_capacity(person: dict, default_weekly_hours: Decimal) -> Decimal:
+    return Decimal(str(person.get("weeklyHours", default_weekly_hours)))
+
+
 def daily_capacity(person: dict, day: date, weekly_hours: Decimal) -> Decimal:
     """Free hours on one day, after weekends, holidays and existing bookings."""
 
@@ -19,7 +28,7 @@ def daily_capacity(person: dict, day: date, weekly_hours: Decimal) -> Decimal:
     if day.weekday() >= WORKING_DAYS or any(covers(holiday) for holiday in person["holidays"]):
         return Decimal(0)
     booked = sum(Decimal(booking["percent"]) for booking in person["bookings"] if covers(booking))
-    return Decimal(weekly_hours) / WORKING_DAYS * max(Decimal(0), 100 - booked) / 100
+    return _weekly_capacity(person, weekly_hours) / WORKING_DAYS * max(Decimal(0), 100 - booked) / 100
 
 
 def _capacity(person: dict, first: date, last: date, weekly_hours: Decimal) -> Decimal:
@@ -48,8 +57,9 @@ def check_plan(plan: dict, estimate: dict, team: dict, start_date: date) -> list
             continue
         assigned[task["id"]] += item["hours"]
         per_person[person["id"]] += item["hours"]
-        if person["role"] != task["role"]:
-            problems.append(f"{label}: task needs role {task['role']}, person is {person['role']}")
+        roles = _qualified_roles(person)
+        if task["role"] not in roles:
+            problems.append(f"{label}: task needs role {task['role']}, person has {', '.join(roles) or 'no roles'}")
         try:
             first, last = date.fromisoformat(item["start_date"]), date.fromisoformat(item["end_date"])
         except ValueError:
@@ -177,7 +187,7 @@ def repair_overbooking(plan: dict, estimate: dict, team: dict, start_date: date)
                 weeks = (end - (date.fromisoformat(changed["start_date"])
                                 - timedelta(days=date.fromisoformat(changed["start_date"]).weekday()))).days // 7 + 1
                 changed["allocation_percent"] = round(
-                    100 * Decimal(changed["hours"]) / (Decimal(team["weeklyHours"]) * weeks)
+                    100 * Decimal(changed["hours"]) / (_weekly_capacity(person, team["weeklyHours"]) * weeks)
                 )
                 if check_plan(candidate, estimate, team, start_date) or not _schedule_fits(candidate, team):
                     continue
