@@ -50,12 +50,12 @@ test("keeps the project highlighted when reading an older version", async () => 
   expect(project.getAttribute("aria-current")).toBeNull();
 });
 
-test("unrelated projects with matching names are not merged", async () => {
+test("matching project and customer labels are grouped for display only", async () => {
   vi.mocked(api).mockResolvedValue([...records, run("independent", "2026-12-15T10:00:00Z", { lineage_id: "independent" })]);
   render(<Sidebar />);
   await screen.findByRole("link", { name: /Other project/ });
   expect(screen.getAllByRole("link", { name: /Example project/ }).map((link) => link.getAttribute("href")))
-    .toEqual(["/runs/independent", "/runs/new"]);
+    .toEqual(["/runs/independent"]);
 });
 
 test("mobile menu can be opened and closed with Escape", async () => {
@@ -67,4 +67,13 @@ test("mobile menu can be opened and closed with Escape", async () => {
   fireEvent.keyDown(screen.getByRole("navigation", { name: "Projects" }), { key: "Escape" });
   expect(menu.getAttribute("aria-expanded")).toBe("false");
   expect(document.activeElement).toBe(menu);
+});
+
+
+test("keeps identical project names separate for different customers", async () => {
+  vi.mocked(api).mockResolvedValue([...records, run("different-customer", "2026-12-15T10:00:00Z",
+    { customer_name: "Different customer", lineage_id: "different-customer" })]);
+  render(<Sidebar />);
+  await screen.findByRole("link", { name: /Other project/ });
+  expect(screen.getAllByRole("link", { name: /Example project/ })).toHaveLength(2);
 });

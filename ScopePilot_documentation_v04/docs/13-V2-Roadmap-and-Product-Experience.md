@@ -41,6 +41,6 @@ Make the product entry and owner workspace split a small, reviewable UI-only cha
 
 ### Project-first workspace navigation
 
-The workspace header and project rail are separate, quiet surfaces. The rail links only to the newest active run in each project lineage. Historical runs stay reachable from the compact version list on the run page and the full history page, not from the rail. Keep unrelated lineages separate even when customer and project labels match. Archived and trashed runs have dedicated dashboard sections.
+The workspace header and project rail are separate, quiet surfaces. The rail links only to the newest active run in each project lineage. Historical runs stay reachable from the compact version list on the run page and the full history page, not from the rail. Legacy run series with matching customer and project labels share a display row; links to independently started runs stay available in the project view and full history. The grouping never changes lineage, proposal ownership, or approval status. Different customers and missing labels remain separate. Archived and trashed runs have dedicated dashboard sections.
 
 Never close a pending decision merely because a new run starts. A successfully produced replacement uses the existing proposal supersession and audit flow. A historical execution without a proposal is displayed as Replaced if its next revision produces a valid offer; a queued, blocked or failed revision does not close it. No historical data is deleted.

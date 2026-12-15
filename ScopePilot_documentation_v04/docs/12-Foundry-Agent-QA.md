@@ -28,3 +28,12 @@ Project recognised product descriptions into customer wording without editing th
 ## V2 agents not wired to the app
 
 Created and verified in the existing `scopepilot-ai` Foundry project: `setup-agent` v2, `team-resource-agent` v1 and `technical-knowledge-agent` v1. They use the existing `gpt-4.1-mini` deployment, temperature 0 and individual strict JSON response schemas. They have no connected tools, no authoritative writes and no automatic approval. The agent-creation wizard requested new model quota; the supported Foundry API created the last two agents against the existing deployment without provisioning another model. No application wiring was added, and none of the three agents is part of the eight-step runtime test.
+
+## Verification checkpoint — 15 December 2026
+
+| Change | Verified | Still open |
+| --- | --- | --- |
+| PR #23 and #25 — clarification fidelity | On a targeted synthetic production rerun, the confirmed 500 concurrent users and 250 monthly meetings were reflected consistently; six exclusions were preserved. | That run stopped at the independent capacity guard (92 hours assigned, 75 available). No new price or offer was produced. |
+| PR #26 — product entry and workspace split | Production product entry showed no project data; the workspace link opened the protected dashboard. | Unauthenticated access and multi-user isolation are not established by this check. |
+| PR #28 and #29 — Setup v5 | Production example preview preserved EUR evidence, required a new NOK rate, and made no write. PR #29 deployed on Vercel and Azure with a pinned, opt-in synthetic smoke test. | Live app-to-Foundry call was not verified; it remains disabled. Approved business rates are not active in the quote flow. |
+| PR #30 — project navigation | CI and deployment passed. Local Chromium checks at 320, 390 and 1280 px passed. In production the compact version links and full history opened, and actual replaced runs displayed their historical status. | Separate legacy lineages with the same customer/project name can still appear as separate rail rows. Do not merge their approval records when addressing display grouping. |

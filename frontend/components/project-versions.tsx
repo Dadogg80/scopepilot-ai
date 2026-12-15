@@ -1,10 +1,12 @@
 import Link from "next/link";
-import type { LineageEntry } from "@/lib/api";
+import type { LineageEntry, RunSummary } from "@/lib/api";
 import { shortDate } from "@/lib/format";
 import { historyStatus, versionStatusLabel } from "@/lib/project-navigation";
 
-export function ProjectVersions({ history, selectedId }: { history: LineageEntry[]; selectedId: string }) {
-  if (history.length < 2) return null;
+export function ProjectVersions({ history, selectedId, otherRuns = [] }: {
+  history: LineageEntry[]; selectedId: string; otherRuns?: RunSummary[];
+}) {
+  if (history.length < 2 && !otherRuns.length) return null;
   const versions = [...history].sort((a, b) => b.lineage_sequence - a.lineage_sequence ||
     Date.parse(b.created_at) - Date.parse(a.created_at) || b.id.localeCompare(a.id));
   const newest = versions[0].id;
@@ -32,6 +34,23 @@ export function ProjectVersions({ history, selectedId }: { history: LineageEntry
           </li>
         ))}
       </ul>
+      <EarlierProjectRuns runs={otherRuns.slice(0, 2)} />
     </section>
   );
+}
+
+
+export function EarlierProjectRuns({ runs }: { runs: RunSummary[] }) {
+  if (!runs.length) return null;
+  return <div className="mt-2 border-t border-line pt-2">
+    <h3 className="text-sm">Other runs for this project</h3>
+    <ul className="divide-y divide-line">
+      {runs.map((run) => <li key={run.id}>
+        <Link href={`/runs/${run.id}`} className="flex min-h-11 flex-wrap items-center justify-between gap-x-3 px-1 py-2 text-sm hover:underline">
+          <span>Run {run.id.slice(0, 8)}</span>
+          <span className="text-muted">{versionStatusLabel(run.approval_status ?? run.status)} · <time dateTime={run.created_at}>{shortDate(run.created_at)}</time></span>
+        </Link>
+      </li>)}
+    </ul>
+  </div>;
 }
