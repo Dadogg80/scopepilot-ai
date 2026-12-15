@@ -36,7 +36,7 @@ from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
 
-from . import approvals, clarifications, company_pricing, diagnostics, progress, telemetry
+from . import approvals, clarifications, company_pricing, diagnostics, progress, resource_costs, telemetry
 from .agents.foundry_client import describe_error
 from .agents.setup_preview import SetupPreviewBusy, SetupPreviewUnavailable, get_setup_smoke_preview
 from .agents.proposal_discussion import DiscussionUnavailable, discuss_proposal
@@ -740,6 +740,26 @@ def test_company_pricing_setup() -> dict:
         raise HTTPException(429, "A Setup test just ran or is still running. Try again shortly.") from None
     except SetupPreviewUnavailable as error:
         raise HTTPException(503, str(error)) from None
+
+
+@app.post("/setup/resource-cost/preview")
+async def preview_setup_resource_cost(request: Request) -> JSONResponse:
+    """Calculate one resource's preview without logging or persisting the amounts."""
+    headers = {"Cache-Control": "no-store"}
+    body = bytearray()
+    async for chunk in request.stream():
+        if len(body) + len(chunk) > 4096:
+            return JSONResponse({"detail": "Cost preview request is too large."}, status_code=413, headers=headers)
+        body.extend(chunk)
+    try:
+        payload = json.loads(body)
+    except (ValueError, RecursionError):
+        return JSONResponse({"detail": "Expected a valid JSON cost request."}, status_code=422, headers=headers)
+    try:
+        result = resource_costs.preview_resource_cost(payload)
+    except resource_costs.ResourceCostInputError as error:
+        return JSONResponse({"detail": str(error)}, status_code=422, headers=headers)
+    return JSONResponse(result, headers=headers)
 
 
 @app.get("/diagnostics")
