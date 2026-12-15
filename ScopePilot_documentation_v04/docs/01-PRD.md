@@ -20,9 +20,13 @@ The MVP shall demonstrate a complete workflow with a fictitious customer, includ
 
 One internal human user in the MVP. Customers do not have access to the application. Employees, customers and projects are represented through fictitious data.
 
+**V2 sequencing (15 December 2026):** The first V2 delivery still serves the existing owner. Design for later workspace membership, while deferring invitation and guest flows, additional users and workspace switching. Team roles and resources never grant application access. See the [V2 roadmap](13-V2-Roadmap-and-Product-Experience.md).
+
 ## 4. User interface – approved
 
 A dashboard as the main interface, with the orchestrator's AI chat available from all pages. The user shall be able to navigate between customers, projects, scopes, documents, resources and approvals.
+
+The redesigned entry explains the product and links to a separate protected workspace. It does not display or retrieve workspace records. The dashboard remains the main working interface inside the workspace. Use a restrained, professional palette and make the next action and document version unambiguous in each project. See the [design brief](13-V2-Roadmap-and-Product-Experience.md#design-brief).
 
 ## 5. Agent autonomy
 

@@ -8,6 +8,10 @@
 
 Development shall be carried out incrementally. Each milestone shall result in working, testable functionality.
 
+## Current V2 sequencing (15 December 2026)
+
+The [V2 roadmap and product experience](13-V2-Roadmap-and-Product-Experience.md) is the current priority order. First stabilise the owner's existing end-to-end flow and redesign the entry and protected workspace. Then plan PostgreSQL and resumable runs, private Blob artefacts, Setup-first agent integration, and Resend with version-bound acceptance and contracts. Entra invitations, guests and additional users come after the owner workflow passes; preserve access protection and plan workspace ownership from the first data model. The historical milestones and deployment notes below are retained as context, not instructions to enable multi-user access in the first V2 release.
+
 ## Current engineering handoff — Task 06 (14 December 2026)
 
 **Later deployment checkpoint (14 December 2026):** See [Azure backend CI/CD runbook](08-Azure-CICD-Runbook.md) for the subsequent manual stop-before-start rollout, outstanding verification and proposed automation activation gates. The earlier rollout caveat below remains historical context.
@@ -110,7 +114,7 @@ Remaining gates and acceptance criteria:
 
 The milestone table above is unchanged; it does not track these Azure steps.
 
-The milestones below are the target plan and remain valid as the order for extensions after the MVP.
+The milestones below are the earlier target plan; the [current V2 roadmap](13-V2-Roadmap-and-Product-Experience.md) takes precedence for the order of extensions after the MVP.
 
 ## Milestone 0 – Technical foundation
 
@@ -191,7 +195,8 @@ V3 had a phased plan (phases 0–4). Content not covered by the V4 milestones is
 
 | Milestone | Choice |
 | --- | --- |
-| 1 | Microsoft Entra ID for the internal user. PostgreSQL-based job queue with a separate worker. Local PostgreSQL via Docker |
+| Owner-first V2 | Keep current access protection. PostgreSQL for new projects, durable stage results and a separately claimed job queue; confirm local setup and backend data access in the persistence design. |
+| Later multi-user release | Entra ID invitation and guest flow after owner-path acceptance and isolation tests. |
 | 3 | Azure AI Speech with post-processing of recordings. Basic RAG without a separate vector database |
 | 6 | Resend behind the `EmailService` interface, with approval and idempotency keys. Test sendings to controlled addresses |
 | After 7 | Azure Container Apps, Azure Database for PostgreSQL, Key Vault and Application Insights at rollout |

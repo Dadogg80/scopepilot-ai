@@ -9,6 +9,8 @@ An MVP. It runs locally. The backend is also deployed to Azure Container Apps (A
 | `ScopePilot_documentation_v04/` | Documentation and synthetic mock data (`mockdata/`) |
 | `archive/` | Older versions, not to be changed |
 
+See the [V2 roadmap and product experience](ScopePilot_documentation_v04/docs/13-V2-Roadmap-and-Product-Experience.md) for the current owner-first priorities and redesign direction. The roadmap does not change runtime behaviour.
+
 ## Confidential documents
 
 Real customer documents, such as contracts and proposals that have been sent, go in `private/` in the repository root. Git ignores `private/` and any folder named `customer-docs/`. This repository is planned to be public, so never force-add them, and never copy names, terms or prices from them into code, docs, mock data or agent instructions. Templates derived from them must be written from scratch with placeholders and synthetic examples.

@@ -10,6 +10,8 @@
 
 All significant product, technical and commercial decisions shall be documented with a unique ID, date, context, decision, justification, consequence and status.
 
+**ADR-086 (15 December 2026) — Owner-first V2 and separate product entry.** The owner chose to make the full single-owner workflow reliable before adding invitations or users and asked for a quieter, professional first screen separate from the personal workspace. Keep current access protection, design workspace ownership for later expansion, and do not put live records on the product entry. Durable runs, private Blob artefacts, Setup-first agent wiring, Resend, versioned acceptance and contracts remain V2 scope. The [V2 roadmap](13-V2-Roadmap-and-Product-Experience.md) sets the proposed implementation order and acceptance gates; this decision does not approve provisioning or rollout.
+
 | ID      | Decision                                             | Status                |
 | ------- | ---------------------------------------------------- | --------------------- |
 | ADR-001 | Internal application for one user in the MVP         | Approved              |

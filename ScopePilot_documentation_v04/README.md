@@ -15,6 +15,7 @@ V4 replaces V3. V3 is archived in `../archive/`. See [CHANGELOG.md](CHANGELOG.md
 - [05 Workflows](docs/05-Workflows.md)
 - [06 Finance and Estimation](docs/06-Finance-and-Estimation.md)
 - [07 Development Plan](docs/07-Development-Plan.md)
+- [V2 Roadmap and Product Experience (current priorities)](docs/13-V2-Roadmap-and-Product-Experience.md)
 - [08 Test and Quality Plan](docs/08-Test-and-Quality-Plan.md)
 - [09 Decision Log](docs/09-Decision-Log.md)
 - [10 Agent Tools and API Contracts](docs/10-Agent-Tools-and-API-Contracts.md)
