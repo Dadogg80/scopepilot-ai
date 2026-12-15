@@ -12,6 +12,8 @@ Development shall be carried out incrementally. Each milestone shall result in w
 
 The [V2 roadmap and product experience](13-V2-Roadmap-and-Product-Experience.md) is the current priority order. First stabilise the owner's existing end-to-end flow and redesign the entry and protected workspace. Then plan PostgreSQL and resumable runs, private Blob artefacts, Setup-first agent integration, and Resend with version-bound acceptance and contracts. Entra invitations, guests and additional users come after the owner workflow passes; preserve access protection and plan workspace ownership from the first data model. The historical milestones and deployment notes below are retained as context, not instructions to enable multi-user access in the first V2 release.
 
+The [private company NOK pricing basis](14-Private-Company-Pricing.md) explains rate versioning and the activation gate for the owner-approved card. Configured native NOK costs and validation are required before activation; no private rates are stored in the repository.
+
 ## Current engineering handoff — Task 06 (14 December 2026)
 
 **Later deployment checkpoint (14 December 2026):** See [Azure backend CI/CD runbook](08-Azure-CICD-Runbook.md) for the subsequent manual stop-before-start rollout, outstanding verification and proposed automation activation gates. The earlier rollout caveat below remains historical context.

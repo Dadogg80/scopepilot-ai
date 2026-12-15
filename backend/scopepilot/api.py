@@ -36,7 +36,7 @@ from fastapi.responses import JSONResponse
 from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
 
-from . import approvals, clarifications, diagnostics, progress, telemetry
+from . import approvals, clarifications, company_pricing, diagnostics, progress, telemetry
 from .agents.foundry_client import describe_error
 from .agents.setup_preview import SetupPreviewBusy, SetupPreviewUnavailable, get_setup_smoke_preview
 from .agents.proposal_discussion import DiscussionUnavailable, discuss_proposal
@@ -622,7 +622,8 @@ def _execute(state: dict, transcript: str, audio: Path | None, options: dict, li
             state["supersedes_run_id"] = request["supersedes_run_id"]
         state.update(status=result["status"], result=result)
     except Exception as error:
-        state.update(status="failed", error=describe_error(error))
+        message = str(error) if isinstance(error, company_pricing.CompanyPricingUnavailable) else describe_error(error)
+        state.update(status="failed", error=message)
     finally:
         try:
             if audio:
@@ -851,6 +852,13 @@ def _queue_new(
     run_id = str(uuid4())
     lineage_id = options.pop("lineage_id", None) or run_id
     parent_run_id = options.pop("parent_run_id", None)
+    if not parent_run_id:
+        try:
+            reference = company_pricing.active_reference(options["market"])
+        except company_pricing.CompanyPricingUnavailable as error:
+            raise HTTPException(503, str(error)) from None
+        if reference:
+            options["company_pricing_reference"] = reference
     lineage_lock_fd = _acquire_lineage(lineage_id)
     if change := options.get("scope_change"):
         if parent_run_id == change["base_run_id"]:
@@ -1287,7 +1295,7 @@ def confirm_scope_revision(run_id: str, body: ScopeConfirmation, background: Bac
     if change["preview_id"] != body.preview_id:
         raise HTTPException(409, "The change no longer matches the preview. Review it again.")
     original = source["input"]
-    given = {key: original[key] for key in ("market", "customer_name", "project_name")}
+    given = {key: original[key] for key in ("market", "customer_name", "project_name", "company_pricing_reference") if key in original}
     given.update(
         start_date=date.fromisoformat(original["start_date"]) if original.get("start_date") else None,
         lineage_id=source.get("lineage_id") or source["id"], parent_run_id=source["id"], scope_change=change,
