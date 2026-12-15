@@ -2,6 +2,7 @@ import { cleanup, fireEvent, render, screen, within } from "@testing-library/rea
 import { afterEach, expect, test, vi } from "vitest";
 import { CompanyPricingPreview } from "@/components/company-pricing-preview";
 import CompanyPricingPage from "@/app/settings/company-pricing/page";
+import { setupV5Example } from "@/lib/setup-agent-v5-example";
 import type { ProposedRecord } from "@/lib/company-pricing-proposal";
 
 afterEach(() => {
@@ -100,4 +101,28 @@ test("the Setup route renders a synthetic v5 proposal, rejects mixed input, and 
   expect(screen.getByRole("status").textContent).toContain("valid, but not approved");
   expect(screen.getByText("Original rate evidence: Designer: 90 EUR per hour")).toBeTruthy();
   expect(fetchSpy).not.toHaveBeenCalled();
+});
+
+test("loads one live fictional result on demand without sending or saving form edits", async () => {
+  const request = vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json(setupV5Example));
+  const save = vi.spyOn(Storage.prototype, "setItem");
+  render(<CompanyPricingPreview initialRecords={valid} liveTestEnabled />);
+  fireEvent.change(screen.getByLabelText("Company name"), { target: { value: "Unsaved edit" } });
+  expect(request).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByRole("button", { name: /run live test/i }));
+  await screen.findByRole("heading", { name: /live Setup v5 response/i });
+  expect(request).toHaveBeenCalledExactlyOnceWith("/api/setup/company-pricing/test", {
+    method: "POST", headers: { "x-scopepilot-client": "web" },
+  });
+  expect((screen.getByLabelText("Company name") as HTMLInputElement).value).toBe("Example Consulting AS");
+  expect(save).not.toHaveBeenCalled();
+});
+
+test("keeps the current edited draft when the live result is unusable", async () => {
+  vi.spyOn(globalThis, "fetch").mockResolvedValue(Response.json({ invalid: true }));
+  render(<CompanyPricingPreview initialRecords={valid} liveTestEnabled />);
+  fireEvent.change(screen.getByLabelText("Company name"), { target: { value: "Unsaved edit" } });
+  fireEvent.click(screen.getByRole("button", { name: /run live test/i }));
+  expect((await screen.findByRole("alert")).textContent).toContain("Your preview is unchanged");
+  expect((screen.getByLabelText("Company name") as HTMLInputElement).value).toBe("Unsaved edit");
 });

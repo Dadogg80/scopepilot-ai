@@ -38,6 +38,7 @@ from pydantic import BaseModel, Field
 
 from . import approvals, clarifications, diagnostics, progress, telemetry
 from .agents.foundry_client import describe_error
+from .agents.setup_preview import SetupPreviewBusy, SetupPreviewUnavailable, get_setup_smoke_preview
 from .agents.proposal_discussion import DiscussionUnavailable, discuss_proposal
 from .config import setting
 from .contract import contract_draft_path, create_contract, read_contract
@@ -727,6 +728,17 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=HOSTS)
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
+
+
+@app.post("/setup/company-pricing/test")
+def test_company_pricing_setup() -> dict:
+    """Use only a fixed synthetic scenario; do not read or save workspace pricing."""
+    try:
+        return get_setup_smoke_preview()
+    except SetupPreviewBusy:
+        raise HTTPException(429, "A Setup test just ran or is still running. Try again shortly.") from None
+    except SetupPreviewUnavailable as error:
+        raise HTTPException(503, str(error)) from None
 
 
 @app.get("/diagnostics")

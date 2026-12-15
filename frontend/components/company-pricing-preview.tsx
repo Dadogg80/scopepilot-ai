@@ -3,7 +3,7 @@
 import Link from "next/link";
 import { useState, type FormEvent } from "react";
 import { mapSetupAgentV2, type ProposedRecord } from "@/lib/company-pricing-proposal";
-import type { SetupV5PreviewEvidence } from "@/lib/setup-agent-v5";
+import { prepareSetupV5Preview, type SetupV5PreviewEvidence } from "@/lib/setup-agent-v5";
 
 const INITIAL: ProposedRecord[] = [
   { key: "company.name", value: "Example Consulting AS", sourceReference: "Synthetic example" },
@@ -13,16 +13,45 @@ const INITIAL: ProposedRecord[] = [
   { key: "rateCard.roles.1.currency", value: "NOK", sourceReference: "Synthetic example" },
 ];
 
-export function CompanyPricingPreview({ initialRecords = INITIAL, evidence }: {
+export function CompanyPricingPreview({ initialRecords = INITIAL, evidence: initialEvidence, liveTestEnabled = false }: {
   initialRecords?: ProposedRecord[];
   evidence?: SetupV5PreviewEvidence;
+  liveTestEnabled?: boolean;
 }) {
+  const [evidence, setEvidence] = useState(initialEvidence);
+  const [live, setLive] = useState(false);
+  const [testing, setTesting] = useState(false);
+  const [testError, setTestError] = useState("");
   const [records, setRecords] = useState(initialRecords);
   const [nextId, setNextId] = useState(2);
   const [reviewed, setReviewed] = useState(false);
   const { proposal, issues } = mapSetupAgentV2({ result: { proposedRecords: records } });
   const errors = reviewed ? issues : [];
   const agentBlocked = evidence?.status === "blocked";
+
+  async function runLiveTest() {
+    setTesting(true);
+    setTestError("");
+    try {
+      const response = await fetch("/api/setup/company-pricing/test", {
+        method: "POST", headers: { "x-scopepilot-client": "web" },
+      });
+      if (!response.ok) throw new Error(response.status === 429
+        ? "A Setup test just ran or is still running. Try again shortly."
+        : "The live Setup test is unavailable. Your preview is unchanged.");
+      const preview = prepareSetupV5Preview(await response.json());
+      setRecords(preview.records);
+      setEvidence(preview.evidence);
+      setReviewed(false);
+      setNextId(2);
+      setLive(true);
+    } catch (error) {
+      setTestError(error instanceof Error && error.message.startsWith("A Setup test")
+        ? error.message : "The live Setup test could not load a valid response. Your preview is unchanged.");
+    } finally {
+      setTesting(false);
+    }
+  }
 
   function update(key: string, value: string) {
     setRecords((current) => [
@@ -53,12 +82,20 @@ export function CompanyPricingPreview({ initialRecords = INITIAL, evidence }: {
         <p className="help">Review and edit a synthetic proposal. Only the owner can approve configuration.</p>
         <p className="rounded-lg bg-warn-bg p-4 text-sm text-warn">
           Preview only. Nothing is saved or applied to estimates. Changes disappear when you leave or reload this page.
-          No setup agent is called.
+          {liveTestEnabled ? "The live test sends only fixed fictional data." : "No setup agent is called."}
         </p>
       </header>
+      {liveTestEnabled && <section className="card grid gap-2">
+        <h2>Test the live Setup agent</h2>
+        <p className="help">Uses a fixed example and replaces this temporary preview if successful. Your edits are not sent.</p>
+        <button type="button" className="secondary justify-self-start" onClick={runLiveTest} disabled={testing}>
+          {testing ? "Running Setup test…" : "Run live test with fictional data"}
+        </button>
+        {testError && <p role="alert">{testError}</p>}
+      </section>}
       {evidence && <section className="card grid gap-2" aria-labelledby="agent-evidence-heading">
-        <h2 id="agent-evidence-heading">Synthetic Setup v5 response</h2>
-        <p className="help">Original proposal status: {evidence.status.replaceAll("_", " ")}. Review and edit the example below; this is not a live agent response.</p>
+        <h2 id="agent-evidence-heading">{live ? "Live Setup v5 response · fictional data" : "Synthetic Setup v5 response"}</h2>
+        <p className="help">Original proposal status: {evidence.status.replaceAll("_", " ")}. {live ? "This response came from Foundry." : "Review and edit the example below; this is not a live agent response."}</p>
         {evidence.suppliedRates.map((rate, index) => <p className="help" key={index}>Original rate evidence: {rate}</p>)}
         {!!evidence.questions.length && <ul className="help list-disc pl-5">
           {evidence.questions.map((question, index) => <li key={index}>{question}</li>)}

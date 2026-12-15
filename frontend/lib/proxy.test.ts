@@ -308,3 +308,14 @@ test("GET forwards the saved contract only through the configured dashboard orig
   expect(String(upstream.mock.calls[0][0])).toBe(`http://127.0.0.1:8000/runs/${id}/contract`);
   expect(upstream.mock.calls[0][1]?.method).toBe("GET");
 });
+
+test("the Setup smoke test forwards no caller data and requires same origin", async () => {
+  const url = "http://localhost:3000/api/setup/company-pricing/test";
+  const headers = { ...browser, origin: "http://localhost:3000" };
+  expect((await POST(new Request(url, { method: "POST", headers: browser }))).status).toBe(403);
+  expect((await POST(new Request(url, { method: "POST", headers, body: "{}" }))).status).toBe(403);
+  expect(upstream).not.toHaveBeenCalled();
+  expect((await POST(new Request(url, { method: "POST", headers }))).status).toBe(202);
+  expect(String(upstream.mock.calls[0][0])).toBe("http://127.0.0.1:8000/setup/company-pricing/test");
+  expect(upstream.mock.calls[0][1]?.body).toBeUndefined();
+});

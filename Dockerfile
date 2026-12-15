@@ -12,6 +12,7 @@ RUN pip install -r requirements.txt
 
 # Only what the API reads at runtime. See .dockerignore for what stays out.
 COPY backend ./backend
+COPY frontend/lib/setup-agent-v5-schema.json ./frontend/lib/setup-agent-v5-schema.json
 COPY templates ./templates
 COPY ScopePilot_documentation_v04/mockdata ./ScopePilot_documentation_v04/mockdata
 
