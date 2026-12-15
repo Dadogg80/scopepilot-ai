@@ -191,15 +191,19 @@ def test_volume_revision_preserves_approved_version_and_scope(client, monkeypatc
         {"id": "A-1", "text": "Assume 100 users.", "requires_approval": True, "source_item_ids": ["SOQ-1"]},
         {"id": "A-2", "text": "Use a web browser.", "requires_approval": True, "source_item_ids": ["REQ-1"]},
     ]
+    exclusions = [
+        {"id": "OOS-1", "text": "Native mobile app is excluded.", "source_item_ids": ["EXC-1"],
+         "source_quotes": ["No native mobile app."]},
+    ]
     initial = {
         "status": "ready", "functional_requirements": requirements, "non_functional_requirements": [],
-        "assumptions": assumptions,
+        "assumptions": assumptions, "out_of_scope": exclusions,
         "open_questions": [{"id": "SOQ-1", "text": "What is the expected number of users?", "blocking": False}],
     }
     revised = {
         **initial, "functional_requirements": requirements[:1],
         "assumptions": [{**assumptions[0], "text": "Plan for 500 users."}],
-        "open_questions": [],
+        "out_of_scope": [], "open_questions": [],
     }
 
     def agent(name, content):
@@ -236,6 +240,7 @@ def test_volume_revision_preserves_approved_version_and_scope(client, monkeypatc
     assert child["result"]["scope_requirements"]["assumptions"] == [
         {**assumptions[0], "text": "Plan for 500 users."}, assumptions[1],
     ]
+    assert child["result"]["scope_requirements"]["out_of_scope"] == exclusions
     assert child["approval_status"] == "awaiting_approval"
     assert not (api.RUNS / "approvals" / child_id / "approved.md").exists()
     assert approved_file.read_bytes() == original_document

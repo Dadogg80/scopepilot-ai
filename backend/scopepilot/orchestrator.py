@@ -194,7 +194,7 @@ def _reconcile_clarification_scope(scope: dict, context: dict) -> tuple[dict, li
     revised = copy.deepcopy(scope)
     notes = []
     unattributed_addition = False
-    for field in ("functional_requirements", "non_functional_requirements", "assumptions"):
+    for field in ("functional_requirements", "non_functional_requirements", "assumptions", "out_of_scope"):
         prior = previous.get(field, [])
         current = revised.get(field, [])
         prior_ids = [row.get("id") for row in prior]
@@ -218,7 +218,7 @@ def _reconcile_clarification_scope(scope: dict, context: dict) -> tuple[dict, li
                 notes.append(f"Revision retained unattributed {field} item {old['id']}.")
         for new in current:
             if new["id"] not in prior_ids:
-                if answered_sources.intersection(new.get("source_item_ids", [])):
+                if field == "out_of_scope" or answered_sources.intersection(new.get("source_item_ids", [])):
                     merged.append(new)
                 else:
                     unattributed_addition = True
@@ -292,8 +292,8 @@ def _run_steps(
         revision_context = {
             **revision_context,
             "clarification_revision_instruction": (
-                "Revise the previous scope incrementally. Preserve unchanged requirement and assumption IDs "
-                "and contents. Only change items affected by submitted answers; include the answered question's "
+                "Revise the previous scope incrementally. Preserve unchanged requirement, assumption and "
+                "exclusion IDs and contents. Only change items affected by submitted answers; include the answered question's "
                 "source agent ID in source_item_ids for each changed or new item. Remove a resolved assumption "
                 "only when its existing source_item_ids identify a completely answered question. "
                 "If a proposed scope change is uncertain, raise a blocking question instead."

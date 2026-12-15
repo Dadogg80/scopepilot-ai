@@ -196,6 +196,20 @@ def test_only_a_complete_answer_can_remove_a_linked_assumption(complete):
     assert scope["assumptions"] == ([] if complete else [assumption])
 
 
+@pytest.mark.parametrize("linked", [False, True])
+def test_exclusion_changes_require_a_link_to_the_answer(linked):
+    exclusion = {"id": "OOS-1", "text": "No native app.", "source_item_ids": ["EXC-1"]}
+    changed = {**exclusion, "text": "Native app in a later phase.",
+               "source_item_ids": ["EXC-1", "SOQ-1"] if linked else ["EXC-1"]}
+    context = {
+        "previous_scope_interpretation": {"out_of_scope": [exclusion]},
+        "submitted_customer_answers": [{"clarification_id": "cl-1", "complete": True}],
+        "previous_customer_questions_and_answers": [{"id": "cl-1", "sources": [{"agent_id": "SOQ-1"}]}],
+    }
+    scope, _ = orchestrator._reconcile_clarification_scope({"out_of_scope": [changed]}, context)
+    assert scope["out_of_scope"] == [changed if linked else exclusion]
+
+
 def test_conflicting_new_exclusion_blocks_instead_of_silently_restoring_scope():
     requirement = {"id": "FR-1", "text": "Register bookings.", "source_item_ids": ["REQ-1"]}
     context = {
