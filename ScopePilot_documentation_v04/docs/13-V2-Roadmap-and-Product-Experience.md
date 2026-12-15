@@ -38,5 +38,3 @@ P1 design can be reviewed alongside P0; do not bundle the visual shell with a li
 ## First implementation proposal, when approved
 
 Make the product entry and owner workspace split a small, reviewable UI-only change. Use synthetic sample content, keep the working dashboard intact behind access protection, and test both routes and existing authorised links. In parallel planning, keep a separate backend owner-path backlog for scope preservation, capacity and native quote currency. Do not provision infrastructure, enable invitations or wire agents from this roadmap PR.
-
-The next synthetic acceptance scenario can be a newly formed internal AI team interviewing one department of a fictional company to design a narrowly scoped assistant. Retain the existing long meeting as the regression fixture. Use fictional roles and records only; no scenario run is started by this documentation.
