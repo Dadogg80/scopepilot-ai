@@ -63,6 +63,15 @@ test("legacy blocker reasons are not treated as transcript locations, and intern
   expect(container.querySelector("mark")).toBeNull();
 });
 
+test("shows a resource capacity blocker with its own source and details", () => {
+  const reason = "Developer (dev-1): 44 h planned 2027-01-25 to 2027-01-29, only 37.50 h free; overbooked by 6.50 h";
+  render(<BlockedPanel run={makeRun({ result: { blocking_reasons: [`Resource Planning: ${reason}`] } })}
+    onRetry={vi.fn(async () => {})} />);
+  expect(screen.getByText("Resource Planning:")).toBeTruthy();
+  expect(screen.getByText(reason)).toBeTruthy();
+  expect(screen.getByText(/Review the capacity conflict/)).toBeTruthy();
+});
+
 test("keeps the full transcript editor and rerun available when locations are missing", async () => {
   const onRetry = vi.fn(async () => {});
   const run = makeRun();

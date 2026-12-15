@@ -3,6 +3,7 @@ from datetime import date
 import pytest
 
 from scopepilot import mockdata
+from scopepilot import orchestrator
 from scopepilot.plan_checks import check_plan
 
 TEAM = mockdata.team_availability()
@@ -72,3 +73,146 @@ def test_capacity_counts_per_week_not_per_day():
     # 4 h on one day fits in a week where the senior is 50 % booked.
     plan = [assign("T-1", "sr-01", 4, "2027-01-25", "2027-01-25")]
     assert check(plan, [task("T-1", "senior", 4)]) == []
+
+
+def overloaded_plan(end="2027-02-05", successor_start=None):
+    assignments = [
+        {**assign("T-1", "md-01", 44, "2027-01-25", "2027-01-29"),
+         "person_name": "Synthetic developer", "role": "mid", "allocation_percent": 117, "rationale": "Work"},
+    ]
+    tasks = [task("T-1", "mid", 44)]
+    dependencies = []
+    if successor_start:
+        assignments.append(
+            {**assign("T-2", "sr-01", 4, successor_start, end),
+             "person_name": "Synthetic reviewer", "role": "senior", "allocation_percent": 11, "rationale": "Review"}
+        )
+        tasks.append(task("T-2", "senior", 4))
+        dependencies.append({"from_task_id": "T-1", "to_task_id": "T-2", "reason": "Review follows work"})
+    return {
+        "status": "preliminary",
+        "assignments": assignments,
+        "hours_per_person": [],
+        "timeline": {"start_date": "2027-01-25", "end_date": end, "total_weeks": 2},
+        "phases": [{"id": "P-1", "start_date": "2027-01-25", "end_date": end,
+                    "task_ids": [item["id"] for item in tasks], "depends_on": []}],
+        "dependencies": dependencies,
+        "availability": [],
+        "capacity_conflicts": [],
+    }, {"tasks": tasks}
+
+
+def test_overbooking_is_repaired_within_the_original_timeline():
+    plan, estimate = overloaded_plan()
+    result = {"guard_overrides": []}
+    repaired = orchestrator._check_plan(plan, estimate, START, result)
+
+    assert repaired is not None
+    assert repaired["assignments"][0]["end_date"] == "2027-02-01"
+    assert repaired["assignments"][0]["hours"] == 44
+    assert check_plan(repaired, estimate, TEAM, START) == []
+    assert repaired["timeline"]["end_date"] == "2027-02-05"
+    assert any(row["week_start"] == "2027-02-01" for row in repaired["availability"])
+    assert repaired["capacity_conflicts"]
+
+
+def test_overbooking_can_extend_the_project_when_no_deadline_prevents_it():
+    plan, estimate = overloaded_plan("2027-01-29")
+    result = {"guard_overrides": []}
+    repaired = orchestrator._check_plan(plan, estimate, START, result)
+    assert repaired is not None
+    assert repaired["assignments"][0]["end_date"] == "2027-02-01"
+    assert repaired["timeline"]["end_date"] == "2027-02-01"
+    assert repaired["timeline"]["total_weeks"] == 2
+    assert repaired["phases"][0]["end_date"] == "2027-02-01"
+    assert repaired["phases"][0]["duration_weeks"] == 2
+
+
+@pytest.mark.parametrize(
+    "end, successor_start",
+    [("2027-01-29", None), ("2027-02-05", "2027-02-01")],
+)
+def test_overbooking_is_explained_when_deadline_or_dependency_prevents_repair(end, successor_start):
+    plan, estimate = overloaded_plan(end, successor_start)
+    if successor_start is None:
+        estimate["tasks"][0]["deadline"] = end
+    result = {"guard_overrides": []}
+    assert orchestrator._check_plan(plan, estimate, START, result) is None
+    problem = " ".join(result["resource_plan_problems"])
+    assert "md-01" in problem and "6.50" in problem
+    assert "2027-01-25" in problem and "2027-01-29" in problem
+
+
+def test_explicit_task_deadline_is_not_extended():
+    plan, estimate = overloaded_plan()
+    estimate["tasks"][0]["deadline"] = "2027-01-29"
+    result = {"guard_overrides": []}
+    assert orchestrator._check_plan(plan, estimate, START, result) is None
+    assert "overbooked by 6.50 h" in result["resource_plan_problems"][0]
+
+
+def test_repair_does_not_hide_competing_work():
+    plan, estimate = overloaded_plan()
+    plan["assignments"].append(
+        {**assign("T-2", "md-01", 10, "2027-02-01", "2027-02-02"),
+         "person_name": "Synthetic developer", "role": "mid", "allocation_percent": 21, "rationale": "Other work"}
+    )
+    estimate["tasks"].append(task("T-2", "mid", 10))
+    plan["phases"][0]["task_ids"].append("T-2")
+    result = {"guard_overrides": []}
+    repaired = orchestrator._check_plan(plan, estimate, START, result)
+    assert repaired is not None
+    assert repaired["assignments"][0]["end_date"] == "2027-02-03"
+
+
+def test_chain_surfaces_capacity_conflict_and_stops_before_downstream_agents(monkeypatch):
+    plan, estimate = overloaded_plan("2027-01-29")
+    estimate["tasks"][0]["type"] = "new_build"
+    estimate["tasks"][0]["deadline"] = "2027-01-29"
+    calls = []
+
+    def fake_call(name, content, tools=None):
+        calls.append(name)
+        if name == "estimation-agent":
+            return estimate
+        if name == "resource-planning-agent":
+            return plan
+        return {"status": "ready", "blocking_reasons": []}
+
+    monkeypatch.setattr(orchestrator, "call_agent", fake_call)
+    result = orchestrator.run_chain("Synthetic meeting", start_date=START)
+
+    assert result["status"] == "blocked"
+    assert len(result["blocking_reasons"]) == 1
+    reason = result["blocking_reasons"][0]
+    assert reason.startswith("Resource Planning: ")
+    assert all(value in reason for value in ("md-01", "6.50", "2027-01-25", "2027-01-29"))
+    assert "financial-agent" not in calls and "risk-quality-agent" not in calls
+
+
+@pytest.mark.parametrize(
+    "transcript, expected",
+    [("Synthetic meeting", "ready"), ("Delivery must be complete by 2027-01-29", "blocked")],
+)
+def test_chain_repairs_only_when_the_transcript_has_no_unstructured_timing_constraint(monkeypatch, transcript, expected):
+    plan, estimate = overloaded_plan()
+    estimate["tasks"][0]["type"] = "new_build"
+
+    def fake_call(name, content, tools=None):
+        if name == "estimation-agent":
+            return estimate
+        if name == "resource-planning-agent":
+            return plan
+        return {"status": "ready", "blocking_reasons": []}
+
+    monkeypatch.setattr(orchestrator, "call_agent", fake_call)
+    monkeypatch.setattr(
+        orchestrator, "setting",
+        lambda name, default="": "" if name in ("FINANCIAL_AGENT_NAME", "RISK_QUALITY_AGENT_NAME") else default,
+    )
+    result = orchestrator.run_chain(transcript, start_date=START)
+    assert result["status"] == expected
+    if expected == "ready":
+        assert result["resource_plan"]["assignments"][0]["end_date"] == "2027-02-01"
+    else:
+        assert "overbooked by 6.50 h" in result["blocking_reasons"][0]
