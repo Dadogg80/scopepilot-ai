@@ -486,6 +486,13 @@ def _execute(state: dict, transcript: str, audio: Path | None, options: dict, li
                 context_records,
                 submitted_answers,
             )
+            if (
+                parent_state
+                and submitted_answers
+                and not scope_change
+                and transcript == (parent_state.get("input") or {}).get("transcript")
+            ):
+                revision_context["clarification_only_revision"] = True
             previous_result = (parent_state or {}).get("result") or {}
             if scope_change:
                 baseline = _load(scope_change["base_run_id"])

@@ -5,7 +5,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from scopepilot import api, approvals, diagnostics, progress
+from scopepilot import api, approvals, diagnostics, orchestrator, progress
 
 from test_approvals import result as approval_result
 
@@ -180,6 +180,72 @@ def test_clarification_answers_keep_lineage_history_and_resolve_only_after_agent
     assert calls[1][1]["revision_context"]["previous_customer_questions_and_answers"][0]["customer_answer"] == "Billing system X"
     assert calls[1][1]["revision_context"]["submitted_customer_answers"][0]["answer"] == "Billing system X"
     assert child["transcript"] == "Synthetic customer meeting"
+
+
+def test_volume_revision_preserves_approved_version_and_scope(client, monkeypatch, four_steps):
+    requirements = [
+        {"id": "FR-1", "text": "Register bookings.", "priority": "must", "source_item_ids": ["REQ-1"]},
+        {"id": "FR-2", "text": "Cancel bookings.", "priority": "must", "source_item_ids": ["REQ-2"]},
+    ]
+    assumptions = [
+        {"id": "A-1", "text": "Assume 100 users.", "requires_approval": True, "source_item_ids": ["SOQ-1"]},
+        {"id": "A-2", "text": "Use a web browser.", "requires_approval": True, "source_item_ids": ["REQ-1"]},
+    ]
+    exclusions = [
+        {"id": "OOS-1", "text": "Native mobile app is excluded.", "source_item_ids": ["EXC-1"],
+         "source_quotes": ["No native mobile app."]},
+    ]
+    initial = {
+        "status": "ready", "functional_requirements": requirements, "non_functional_requirements": [],
+        "assumptions": assumptions, "out_of_scope": exclusions,
+        "open_questions": [{"id": "SOQ-1", "text": "What is the expected number of users?", "blocking": False}],
+    }
+    revised = {
+        **initial, "functional_requirements": requirements[:1],
+        "assumptions": [{**assumptions[0], "text": "Plan for 500 users."}],
+        "out_of_scope": [], "open_questions": [],
+    }
+
+    def agent(name, content):
+        if name == "scope-requirements-agent":
+            return revised if content.get("revision_context") else initial
+        if name == "estimation-agent":
+            return {"tasks": []}
+        return {}
+
+    def propose(result, customer, project, version):
+        proposal = approval_result()["proposal"]
+        proposal["draft"].update(version=version, valid_until="2999-01-01")
+        result.update(status="awaiting_approval", proposal=proposal, financial=approval_result()["financial"],
+                      risk_quality=approval_result()["risk_quality"])
+
+    monkeypatch.setattr(orchestrator, "call_agent", agent)
+    monkeypatch.setattr(orchestrator, "_propose", propose)
+    monkeypatch.setattr(api, "run_chain", orchestrator.run_chain)
+    source_id = start(client, transcript="Synthetic booking meeting", customer_name="Example", project_name="Demo").json()["run_id"]
+    source = client.get(f"/runs/{source_id}").json()
+    [question] = source["clarifications"]
+    assert client.post(f"/runs/{source_id}/approval", json={"decision": "approve", "by": "Test owner"}).status_code == 200
+    approved_file = api.RUNS / "approvals" / source_id / "approved.md"
+    original_document = approved_file.read_bytes()
+
+    response = client.post(
+        f"/runs/{source_id}/retry",
+        json={"answers": [{"clarification_id": question["id"], "answer": "500 users", "complete": True}]},
+    )
+    assert response.status_code == 202
+    child_id = response.json()["run_id"]
+    child = client.get(f"/runs/{child_id}").json()
+    assert child["result"]["scope_requirements"]["functional_requirements"] == requirements
+    assert child["result"]["scope_requirements"]["assumptions"] == [
+        {**assumptions[0], "text": "Plan for 500 users."}, assumptions[1],
+    ]
+    assert child["result"]["scope_requirements"]["out_of_scope"] == exclusions
+    assert child["approval_status"] == "awaiting_approval"
+    assert not (api.RUNS / "approvals" / child_id / "approved.md").exists()
+    assert approved_file.read_bytes() == original_document
+    assert client.get(f"/runs/{source_id}/proposal").json()["approved"] is True
+    assert client.get(f"/runs/{source_id}").json()["result"]["scope_requirements"] == initial
 
 
 def test_reopening_resolved_clarification_requires_evidence_and_keeps_reason(client):
