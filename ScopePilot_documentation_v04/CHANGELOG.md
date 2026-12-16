@@ -1,5 +1,9 @@
 # Changelog V3 → V4
 
+## P3 private recordings container (16 December 2026)
+
+- The deploy job now ensures a private Blob container `recordings` in the storage account that backs the `runs` Azure Files volume (no new account). It is idempotent, uses `--public-access off`, and runs after the container-app login. Not yet used by the application; no retention or automatic deletion is enabled.
+
 ## P0 owner-path regression baseline, capacity conflict (16 December 2026)
 
 - Added `backend/tests/test_v2_regression_baseline.py`, a synthetic-fixture test set for the V2 capacity gate: 44 planned hours against 37.5 available hours in one week is reported as overbooked by 6.50 h, including when the plan is blocked. Work within capacity has no capacity problem. No application code changed.
