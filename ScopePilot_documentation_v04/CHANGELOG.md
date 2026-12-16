@@ -1,5 +1,11 @@
 # Changelog V3 → V4
 
+## P0 owner-path regression baseline, capacity conflict (16 December 2026)
+
+- Added `backend/tests/test_v2_regression_baseline.py`, a synthetic-fixture test set for the V2 capacity gate: 44 planned hours against 37.5 available hours in one week is reported as overbooked by 6.50 h, including when the plan is blocked. Work within capacity has no capacity problem. No application code changed.
+- Baseline before this change: backend fast tests 399 passed, 1 skipped; frontend Vitest 234 passed; `tsc --noEmit` clean.
+- Still open in P0: scope preservation after clarification, unsupported quote currency (NOK without configured rates), and document recovery fixtures.
+
 ## Proposal disclosure validation (14 December 2026)
 
 - Customer-facing financial product terminology is accepted only when grounded in DTO requirements. Deterministic checks still block internal costs and rates, actual margins, confidential compensation, private effort, internal risk findings, unapproved amounts, dates and employee names; a permitted feature description cannot authorize a confidential value.
