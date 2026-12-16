@@ -12,6 +12,7 @@ import json
 import re
 from uuid import UUID
 
+from . import setup_azure_files
 from .config import setting
 from .resource_costs import ResourceCostInputError, preview_resource_cost
 
@@ -106,6 +107,15 @@ def _connect():
         raise ResourceSetupUnavailable("The Setup database is unavailable.") from None
 
 
+def _storage_backend() -> str:
+    if setting("SETUP_COST_SAVE") != "1":
+        raise ResourceSetupUnavailable("Cost saving is not enabled.")
+    backend = setting("SETUP_STORAGE_BACKEND", "postgresql")
+    if backend not in ("postgresql", "azure-files"):
+        raise ResourceSetupUnavailable("Setup storage is not configured.")
+    return backend
+
+
 def save_batch(payload: object, signing_key: str) -> dict:
     if not isinstance(payload, dict) or set(payload) != {"draft", "review_token", "confirmed"} or payload["confirmed"] is not True:
         raise ResourceSetupInvalid("Confirm the reviewed batch before saving.")
@@ -113,9 +123,16 @@ def save_batch(payload: object, signing_key: str) -> dict:
     prepared = prepare_batch(payload["draft"], signing_key)
     if not isinstance(token, str) or not re.fullmatch(r"[a-f0-9]{64}", token) or not hmac.compare_digest(token, prepared["review_token"]):
         raise ResourceSetupConflict("The draft has changed. Review it again before saving.")
+    batch_id, rows = prepared["approval_id"], prepared["resources"]
+    if _storage_backend() == "azure-files":
+        try:
+            return setup_azure_files.save(batch_id, token, rows)
+        except setup_azure_files.FileSetupConflict as error:
+            raise ResourceSetupConflict(str(error)) from None
+        except setup_azure_files.FileSetupUnavailable as error:
+            raise ResourceSetupUnavailable(str(error)) from None
     import psycopg
     from psycopg.types.json import Jsonb
-    batch_id, rows = prepared["approval_id"], prepared["resources"]
     try:
         with _connect() as conn:
             res = conn.execute(
@@ -140,6 +157,11 @@ def save_batch(payload: object, signing_key: str) -> dict:
 
 
 def saved_resources() -> dict:
+    if _storage_backend() == "azure-files":
+        try:
+            return setup_azure_files.reopen()
+        except setup_azure_files.FileSetupUnavailable as error:
+            raise ResourceSetupUnavailable(str(error)) from None
     import psycopg
     try:
         with _connect() as conn:

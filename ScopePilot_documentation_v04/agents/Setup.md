@@ -99,3 +99,21 @@ The opt-in cost interview guides one resource at a time. Dedicated cost replies 
 With `SETUP_COST_SAVE=1` on the owner-only frontend and backend, the conversation takes an internal label, supported professional roles, shared weekly capacity and cost inputs for each person. Before any write, the backend recomputes the complete batch, shows assumptions and annual cost items, and returns a signed review token bound to the exact content and approval ID. The owner must tick the confirmation and press **Confirm and save resources**. Editing sends the owner back through review. Retrying the same approval does not duplicate profiles; the entire batch is committed or rolled back.
 
 Apply `backend/sql/001_setup_resources.sql` to the approved PostgreSQL database before enabling the feature. Use a private `SETUP_DATABASE_URL` with verified TLS for a remote host and a dedicated runtime role with only `USAGE` on schema `setup` and `SELECT, INSERT` on its two tables. Saving is off by default and never falls back to Azure Files, browser storage, or an in-memory store. This release is single-owner only; do not share it or enable it for multiple workspaces as-is. Stored profiles contain internal labels, exact annual/monthly results, roles, capacity and a calculation version. Raw wage inputs, unapproved drafts and chat are not stored. This is the initial batch creation flow, not a resource editing or project allocation screen. Pricing and bookings are unchanged.
+
+### Owner-only Azure Files rollout (16 December)
+
+The first production Setup storage backend can be explicitly selected with
+`SETUP_STORAGE_BACKEND=azure-files` on the API. This reuses the mounted production
+`RUNS_DIR` volume and keeps Setup apart from project runs in
+`.scopepilot-setup/owner-v1.json`. PostgreSQL remains the default when no
+backend is selected. There is no automatic fallback or automatic import
+between backends. Keep the incumbent single API writer and existing owner
+access protection. Never save on a local container filesystem if the mount is
+missing.
+
+Keep production saving off until the deployed API can reach the mounted
+volume and the workspace/proxy are verified owner-only. Then enable the
+existing Setup flags and test one fictional profile: approve once, retry the
+same approval without a duplicate, and reopen with a fresh session. Turning
+saving off preserves approved data and prevents new access to this store.
+Existing runs, price rates and quotes are unchanged.
