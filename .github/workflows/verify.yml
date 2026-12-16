@@ -130,17 +130,6 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Install Container Apps CLI extension
         run: az extension add --name containerapp --upgrade --only-show-errors
-      - name: Ensure private recordings container (P3)
-        run: |
-          set -euo pipefail
-          account=$(az containerapp show --name ca-scopepilot-api --resource-group rg-scopepilot \
-            --query "properties.template.volumes[?name=='runs'].storageName | [0]" -o tsv)
-          test -n "$account"
-          key=$(az storage account keys list --account-name "$account" --resource-group rg-scopepilot \
-            --query "[0].value" -o tsv)
-          az storage container create --name recordings --account-name "$account" --account-key "$key" \
-            --public-access off --only-show-errors --output none
-          echo "Private container recordings ensured in the existing Azure Files storage account."
       - name: Push and verify image digest
         run: |
           set -euo pipefail
