@@ -44,6 +44,7 @@ from .agents.setup_cost_chat import SetupQuestionInvalid, SetupQuestionUnavailab
 from .agents.setup_preview import SetupPreviewBusy, SetupPreviewUnavailable, get_setup_smoke_preview
 from .agents.proposal_discussion import DiscussionUnavailable, discuss_proposal
 from .config import setting
+from . import recording_store
 from .contract import contract_draft_path, create_contract, read_contract
 from .orchestrator import run_chain
 from .pricing_tool import MARKETS
@@ -1674,11 +1675,18 @@ def create_transcription(audio: UploadFile = File(...)) -> dict:
         saved = folder / f"audio{Path(audio.filename or '').suffix[:8]}"
         with saved.open("wb") as target:
             shutil.copyfileobj(audio.file, target)
+        if recording_store.enabled():
+            try:
+                recording_store.store(saved)
+            except recording_store.RecordingStoreError as error:
+                raise HTTPException(503, str(error)) from None
         transcript = transcribe(saved)
+    except HTTPException:
+        raise
     except Exception as error:
         raise HTTPException(502, describe_error(error)) from None
     finally:
-        shutil.rmtree(folder, ignore_errors=True)  # the recording is not kept
+        shutil.rmtree(folder, ignore_errors=True)  # local copy is always removed
     return {"transcript": as_text(transcript), "duration_ms": transcript["duration_ms"]}
 
 
