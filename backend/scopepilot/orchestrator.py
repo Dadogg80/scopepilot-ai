@@ -57,7 +57,7 @@ def _has_unstructured_timing(transcript: str, meeting: dict, scope: dict) -> boo
     return False
 
 
-_STAGE_STORE: ContextVar[StageCheckpoints | None] = ContextVar("stage_store", default=None)
+_STAGE_STORE: ContextVar[object | None] = ContextVar("stage_store", default=None)
 
 
 def next_monday(today: date) -> date:
@@ -79,6 +79,7 @@ def run_chain(
     baseline_meeting: dict | None = None,
     company_pricing_reference: dict[str, str] | None = None,
     checkpoint_root: Path | None = None,
+    checkpoint_store=None,
 ) -> dict:
     """Run the agents. A proposal is drafted only when both names are given.
 
@@ -87,7 +88,8 @@ def run_chain(
     """
     basis = resolve_reference(company_pricing_reference)
     run_id = run_id or str(uuid4())
-    token = _STAGE_STORE.set(StageCheckpoints(checkpoint_root, run_id) if checkpoint_root else None)
+    store = checkpoint_store or (StageCheckpoints(checkpoint_root, run_id) if checkpoint_root else None)
+    token = _STAGE_STORE.set(store)
     try:
         return _run_chain_locked(
             transcript, market, start_date, customer_name, project_name, proposal_version, run_id,

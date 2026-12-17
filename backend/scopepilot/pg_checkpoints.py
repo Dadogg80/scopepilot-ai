@@ -63,3 +63,21 @@ def commit(connection, run_id: str, stage: str, output: dict) -> bool:
 def next_stage(connection, run_id: str, stages: list[str]) -> str | None:
     """The first stage without a checkpoint; committed stages are never rerun."""
     return next((stage for stage in stages if committed(connection, run_id, stage) is None), None)
+
+
+class RunCheckpoints:
+    """Per-run adapter with the StageCheckpoints interface, backed by PostgreSQL."""
+
+    def __init__(self, connection, run_id: str) -> None:
+        self._connection = connection
+        self._run_id = run_id
+
+    def committed(self, stage: str) -> dict | None:
+        return committed(self._connection, self._run_id, stage)
+
+    def commit(self, stage: str, output: dict) -> bool:
+        return commit(self._connection, self._run_id, stage, output)
+
+    def next_stage(self, stages: list[str]) -> str | None:
+        return next_stage(self._connection, self._run_id, stages)
+
