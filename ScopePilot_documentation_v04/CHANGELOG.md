@@ -1,5 +1,8 @@
 # Changelog V3 → V4
 
+## P5 outbound transport, off by default (17 December 2026)
+
+- Added `backend/scopepilot/outbound.py`: a Resend transport for explicit draft sends. Sending requires `OUTBOUND_SEND_ENABLED=true`; with the flag off, the transport raises before any network call. Each send uses the draft version id as the idempotency key. No endpoint calls it yet, so nothing is sent. Two tests.
 ## P3 private Blob storage for recordings, off by default (17 December 2026)
 
 - Added `backend/scopepilot/recording_store.py`: uploads each recording to the private `recordings` container (no public access) with a `retain_until` metadata value. Off unless `RECORDINGS_BLOB_ENABLED=true`. Retention is configuration (`RECORDINGS_RETENTION_DAYS`, default 30, 1–365). Deletion is meant to come from an Azure lifecycle rule on the container; that rule is not deployed yet.
