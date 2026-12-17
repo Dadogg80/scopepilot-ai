@@ -1,5 +1,11 @@
 # Changelog V3 → V4
 
+## P2 PostgreSQL checkpoints and stage worker (17 December 2026)
+
+- Added migration `003_stage_checkpoints.sql` and `backend/scopepilot/pg_checkpoints.py`: committed stage outputs in `runs.stage_checkpoints`, with the same rules as the file store. An identical re-commit is a no-op, different output raises `CheckpointConflict`, and the insert is atomic.
+- Added `backend/scopepilot/pg_stage_worker.py`: claims the run lease in PostgreSQL, runs uncommitted stages in order, commits each, renews the lease, and releases it. A worker that dies mid-stage leaves the stage uncommitted, so the next worker reruns only that stage. Eleven database tests run when `SCOPEPILOT_TEST_PG_DSN` is set, and skip otherwise.
+- Not yet wired into the API: runs still use the file store until the run state moves to PostgreSQL.
+
 ## P2 PostgreSQL run leases (17 December 2026)
 
 - Added migration `002_run_leases.sql` (table `runs.leases`) and `backend/scopepilot/lease_store.py`. A claim is one atomic `INSERT ... ON CONFLICT` that succeeds only when no lease exists or the existing one has expired. Renew and release apply only to the owner. Expiry uses the database clock. Four tests run against a PostgreSQL database when `SCOPEPILOT_TEST_PG_DSN` is set, and skip otherwise (CI has no database).
