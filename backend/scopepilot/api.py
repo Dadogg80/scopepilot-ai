@@ -38,7 +38,7 @@ from fastapi.security import APIKeyHeader
 from pydantic import BaseModel, Field
 from starlette.concurrency import run_in_threadpool
 
-from . import approvals, clarifications, company_pricing, diagnostics, progress, resource_costs, setup_resource_store, telemetry
+from . import approvals, clarifications, company_pricing, diagnostics, drafts, outbound, progress, resource_costs, setup_resource_store, telemetry
 from .agents.foundry_client import describe_error
 from .agents.setup_cost_chat import SetupQuestionInvalid, SetupQuestionUnavailable, explain_setup_question
 from .agents.setup_preview import SetupPreviewBusy, SetupPreviewUnavailable, get_setup_smoke_preview
@@ -1091,6 +1091,14 @@ def _queue_new(
     return _submission_response(state)
 
 
+class SendDraft(BaseModel):
+    to: str = Field(max_length=254)
+    subject: str = Field(max_length=200)
+
+
+EMAIL_PATTERN = re.compile(r"[^@\s]+@[^@\s]+\.[^@\s]+")
+
+
 class ClarificationAnswer(BaseModel):
     clarification_id: str
     answer: str = Field(min_length=1, max_length=10000)
@@ -1737,6 +1745,24 @@ class TeamRequest(BaseModel):
 
 class KnowledgeRequest(BaseModel):
     question: str
+
+
+@app.post("/runs/{run_id}/drafts/{kind}/{version}/send")
+def send_draft_version(run_id: str, kind: str, version: int, request: SendDraft) -> dict:
+    """Send one stored draft version once. Off unless OUTBOUND_SEND_ENABLED=true; nothing sends otherwise."""
+    if not outbound.enabled():
+        raise HTTPException(404, "Not found")
+    if not EMAIL_PATTERN.fullmatch(request.to.strip()) or not request.subject.strip() or len(request.subject) > 200:
+        raise HTTPException(422, "A valid recipient and subject are required")
+    try:
+        record = outbound.send_draft(RUNS, run_id, kind, version, request.to.strip(), request.subject.strip())
+    except outbound.OutboundDisabled:
+        raise HTTPException(503, "Sending is not configured") from None
+    except drafts.DraftError as error:
+        raise HTTPException(409, str(error)) from None
+    except outbound.OutboundRejected:
+        raise HTTPException(502, "The mail provider did not accept the message") from None
+    return {"version": record["version"], "sent": record["sent"]}
 
 
 @app.post("/support/team-overview")

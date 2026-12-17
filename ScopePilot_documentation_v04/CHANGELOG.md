@@ -1,5 +1,11 @@
 # Changelog V3 → V4
 
+## P5 flag-gated draft send endpoint, off (17 December 2026)
+
+- Added `POST /runs/{run_id}/drafts/{kind}/{version}/send`. It sends one stored draft version to a recipient and subject supplied in the request, through `outbound.send_draft` and the Resend transport. The version is marked sent only after the provider accepts it, and a repeat send is refused.
+- The route returns 404 unless `OUTBOUND_SEND_ENABLED=true`. Deploy passes `OUTBOUND_SEND_ENABLED=false`, so nothing can be sent. Turning it on needs `RESEND_API_KEY` and `OUTBOUND_SENDER` on the API and an explicit yes from the owner.
+- Draft versions remain file-based; the send path reads them from the run folder.
+
 ## P3 recording Blob settings in deploy, off (17 December 2026)
 
 - Deploy passes `RECORDINGS_BLOB_ACCOUNT_URL` (the existing storage account), `RECORDINGS_RETENTION_DAYS=30`, and `RECORDINGS_BLOB_ENABLED=false`. Recordings are not stored until the API identity has Storage Blob Data Contributor on the account and the flag is set to `true`.

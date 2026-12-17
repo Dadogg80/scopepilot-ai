@@ -45,3 +45,23 @@ class ResendTransport:
         with urlopen(request, timeout=20) as response:
             if response.status not in (200, 201):
                 raise OutboundRejected("The provider did not accept the message")
+
+
+def send_draft(root, run_id: str, kind: str, version: int, to: str, subject: str,
+               environ=os.environ) -> dict:
+    """Send one stored draft version through Resend, exactly once. Refuses unless enabled and configured."""
+    from . import drafts
+
+    if not enabled(environ):
+        raise OutboundDisabled("Outbound sending is disabled")
+    api_key = environ.get("RESEND_API_KEY", "").strip()
+    sender = environ.get("OUTBOUND_SENDER", "").strip()
+    if not api_key or not sender:
+        raise OutboundDisabled("Outbound sending is not configured")
+    transport = ResendTransport(api_key, sender, environ=environ)
+    version_id = f"{run_id}:{kind}:{version}"
+
+    def deliver(body: str) -> None:
+        transport(version_id, {"to": to, "subject": subject, "text": body})
+
+    return drafts.send(root, run_id, kind, version, deliver)
