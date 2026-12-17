@@ -197,6 +197,7 @@ jobs:
           RECORDINGS_BLOB_ACCOUNT_URL: "https://stscopepilot1309317395.blob.core.windows.net"
           RECORDINGS_RETENTION_DAYS: "30"
           OUTBOUND_SEND_ENABLED: "false"
+          DOCUMENTS_BACKEND: "postgres"
         run: python3 scripts/deploy_azure.py
       - name: Report applied PostgreSQL migrations to the commit
         if: always()
