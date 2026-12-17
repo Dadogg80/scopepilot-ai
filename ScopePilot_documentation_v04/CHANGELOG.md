@@ -4,6 +4,10 @@
 
 - The deploy job now ensures a private Blob container `recordings` in the storage account that backs the `runs` Azure Files volume (no new account). It is idempotent, uses `--public-access off`, and runs after the container-app login. Not yet used by the application; no retention or automatic deletion is enabled.
 
+## Pipeline stage checkpoints (17 December 2026)
+
+- `run_chain` accepts an optional `checkpoint_root`. When given, each agent output is committed to a per-run stage checkpoint keyed by stage and input fingerprint; an identical rerun resumes from it without calling the agent. Changed input gets a new checkpoint. Without `checkpoint_root` behaviour is unchanged. The API does not pass it yet, so no runtime path is switched on. Three tests added; backend fast suite 413 passed.
+
 ## P2 durable stage checkpoints (QA-03 foundation, 17 December 2026)
 
 - Added `backend/scopepilot/stage_checkpoints.py`: each validated stage output is committed atomically (temporary file, fsync, rename). Re-committing identical output is a no-op; different output for a committed stage is rejected. `next_stage` resumes at the first uncommitted stage. Seven fast tests cover a simulated crash between stages, idempotent recommit, conflicts, partial writes and invalid names. PostgreSQL, the worker and the pipeline wiring are not yet done.
