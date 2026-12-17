@@ -9,7 +9,9 @@ import copy
 import hashlib
 import json
 import re
+from contextvars import ContextVar
 from datetime import date, timedelta
+from pathlib import Path
 from uuid import uuid4
 
 from . import mockdata, telemetry
@@ -23,6 +25,7 @@ from .guards import (
     normalise_plan,
 )
 from .plan_checks import check_plan, repair_overbooking
+from .stage_checkpoints import StageCheckpoints
 from .sizing import EstimateCoverageError, UnknownComponentError, size_estimate
 from .proposal import AGENT_FIELDS, build_dto, check_draft
 from .pricing_tool import price_estimate
@@ -54,6 +57,9 @@ def _has_unstructured_timing(transcript: str, meeting: dict, scope: dict) -> boo
     return False
 
 
+_STAGE_STORE: ContextVar[StageCheckpoints | None] = ContextVar("stage_store", default=None)
+
+
 def next_monday(today: date) -> date:
     """The first Monday after today."""
     return today + timedelta(days=7 - today.weekday())
@@ -72,10 +78,39 @@ def run_chain(
     previous_fingerprints: dict | None = None,
     baseline_meeting: dict | None = None,
     company_pricing_reference: dict[str, str] | None = None,
+    checkpoint_root: Path | None = None,
 ) -> dict:
-    """Run the agents. A proposal is drafted only when both names are given."""
+    """Run the agents. A proposal is drafted only when both names are given.
+
+    With checkpoint_root, each agent output is committed to a durable stage checkpoint and
+    an identical rerun resumes from it instead of calling the agent again.
+    """
     basis = resolve_reference(company_pricing_reference)
     run_id = run_id or str(uuid4())
+    token = _STAGE_STORE.set(StageCheckpoints(checkpoint_root, run_id) if checkpoint_root else None)
+    try:
+        return _run_chain_locked(
+            transcript, market, start_date, customer_name, project_name, proposal_version, run_id,
+            revision_context, previous_result, previous_fingerprints, baseline_meeting, basis,
+        )
+    finally:
+        _STAGE_STORE.reset(token)
+
+
+def _run_chain_locked(
+    transcript: str,
+    market: str,
+    start_date: date | None,
+    customer_name: str,
+    project_name: str,
+    proposal_version: str,
+    run_id: str,
+    revision_context: dict | None,
+    previous_result: dict | None,
+    previous_fingerprints: dict | None,
+    baseline_meeting: dict | None,
+    basis: CompanyBasis | None,
+) -> dict:
     with telemetry.span("scopepilot.run_chain", {"run.id": run_id}) as current:
         with telemetry.token_totals(current):
             result = {
@@ -128,8 +163,18 @@ def _cached_agent(
     if previous_fingerprints.get(stage) == fingerprint and isinstance(cached, dict):
         reused.append(agent_name)
         return copy.deepcopy(cached)
+    store = _STAGE_STORE.get()
+    key = f"{stage}_{fingerprint[:16]}"
+    if store is not None:
+        saved = store.committed(key)
+        if isinstance(saved, dict):
+            reused.append(agent_name)
+            return saved
     executed.append(agent_name)
-    return call_agent(agent_name, agent_input)
+    value = call_agent(agent_name, agent_input)
+    if store is not None and isinstance(value, dict):
+        store.commit(key, value)
+    return value
 
 
 _COUNT_LISTS = ("ui_view_groups", "backend_capabilities", "reuse_items")
