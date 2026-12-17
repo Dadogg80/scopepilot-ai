@@ -63,3 +63,11 @@ def migrate(connection, directory: Path = MIGRATIONS_DIR) -> list[str]:
             applied_now.append(path.name)
     connection.commit()
     return applied_now
+
+
+def applied_migrations(connection) -> list[str]:
+    """Names of migrations recorded as applied, in order. Read-only."""
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT name FROM schema_migrations ORDER BY name")
+        return [row[0] for row in cursor.fetchall()]
+

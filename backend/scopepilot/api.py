@@ -705,7 +705,7 @@ app = FastAPI(
 @app.middleware("http")
 async def require_api_key(request: Request, call_next):
     docs_page = DOCS and request.url.path.rstrip("/") in ("/docs", "/openapi.json")
-    if request.url.path == "/health" or request.method == "OPTIONS" or docs_page:
+    if request.url.path in ("/health", "/health/database") or request.method == "OPTIONS" or docs_page:
         return await call_next(request)
     if not API_KEY:
         return JSONResponse({"detail": "Server has no API key configured"}, status_code=503)
@@ -731,6 +731,20 @@ app.add_middleware(TrustedHostMiddleware, allowed_hosts=HOSTS)
 @app.get("/health")
 def health() -> dict:
     return {"status": "ok"}
+
+
+@app.get("/health/database")
+def database_health() -> dict:
+    """Read-only: which schema migrations the database records as applied. Names only, no connection details."""
+    from . import database
+
+    if not os.environ.get("POSTGRES_HOST"):
+        return {"configured": False, "migrations": []}
+    connection = database.connect()
+    try:
+        return {"configured": True, "migrations": database.applied_migrations(connection)}
+    finally:
+        connection.close()
 
 
 @app.post("/setup/company-pricing/test")
