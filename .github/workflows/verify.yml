@@ -102,7 +102,7 @@ jobs:
       group: scopepilot-azure-production
       cancel-in-progress: false
     permissions:
-      contents: read
+      contents: write
       id-token: write
     env:
       AZURE_CORE_OUTPUT: none
@@ -130,6 +130,46 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Install Container Apps CLI extension
         run: az extension add --name containerapp --upgrade --only-show-errors
+      - name: Provision recordings container and PostgreSQL (log captured)
+        id: provision
+        continue-on-error: true
+        run: |
+          set -uo pipefail
+          log="$RUNNER_TEMP/provision.log"
+          {
+            set -e
+            echo "== account"
+            account=$(az containerapp show --name ca-scopepilot-api --resource-group rg-scopepilot \
+              --query "properties.template.volumes[?name=='runs'].storageName | [0]" -o tsv)
+            echo "storage account resolved: ${account:+yes}"
+            key=$(az storage account keys list --account-name "$account" --resource-group rg-scopepilot \
+              --query "[0].value" -o tsv)
+            echo "== container"
+            az storage container create --name recordings --account-name "$account" --account-key "$key" \
+              --public-access off --output none
+            echo "container ensured"
+            echo "== postgres"
+            az postgres flexible-server create --name psql-scopepilot --resource-group rg-scopepilot \
+              --location norwayeast --tier Burstable --sku-name Standard_B1ms --storage-size 32 \
+              --version 16 --microsoft-entra-auth Enabled --password-auth Disabled \
+              --public-access 0.0.0.0 --yes --output none
+            echo "postgres ensured"
+          } >"$log" 2>&1
+          status=$?
+          echo "exit_status=$status"
+          echo "provision_status=$status" >> "$GITHUB_OUTPUT"
+          exit "$status"
+      - name: Post provisioning log to the commit
+        if: always()
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          log="$RUNNER_TEMP/provision.log"
+          test -f "$log" || echo "no log produced" > "$log"
+          tail -c 4000 "$log" | sed -E 's/(key|password|secret|token)[^[:space:]]*/\1=<masked>/Ig' > "$RUNNER_TEMP/tail.txt"
+          body=$(printf 'Provisioning step status: %s\n\n```\n%s\n```' "${{ steps.provision.outcome }}" "$(cat "$RUNNER_TEMP/tail.txt")")
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" -f body="$body" --jq .html_url
       - name: Push and verify image digest
         run: |
           set -euo pipefail

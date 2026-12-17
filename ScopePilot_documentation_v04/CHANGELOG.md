@@ -8,6 +8,10 @@
 
 - `run_chain` accepts an optional `checkpoint_root`. When given, each agent output is committed to a per-run stage checkpoint keyed by stage and input fingerprint; an identical rerun resumes from it without calling the agent. Changed input gets a new checkpoint. Without `checkpoint_root` behaviour is unchanged. The API does not pass it yet, so no runtime path is switched on. Three tests added; backend fast suite 413 passed.
 
+## CI provisioning diagnostics (17 December 2026)
+
+- The deploy job now provisions the private `recordings` container and a Burstable B1ms PostgreSQL Flexible Server (Entra-only auth, public access for Azure services, Norway East). The step is non-blocking (`continue-on-error`), and a masked tail of its log is posted as a commit comment, so failures are readable without the Actions UI. The deploy job gains `contents: write` for that comment. No password is created; the database admin is set separately once the Container App identity is known.
+
 ## P2 durable stage checkpoints (QA-03 foundation, 17 December 2026)
 
 - Added `backend/scopepilot/stage_checkpoints.py`: each validated stage output is committed atomically (temporary file, fsync, rename). Re-committing identical output is a no-op; different output for a committed stage is rejected. `next_stage` resumes at the first uncommitted stage. Seven fast tests cover a simulated crash between stages, idempotent recommit, conflicts, partial writes and invalid names. PostgreSQL, the worker and the pipeline wiring are not yet done.
