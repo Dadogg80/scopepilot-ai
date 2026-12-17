@@ -1,5 +1,21 @@
 # Changelog V3 → V4
 
+## P2 run state in PostgreSQL, deployed (17 December 2026)
+
+- `RUN_STATE_BACKEND=postgres` stores run state in `runs.documents` (kind `runs`). The API's save, load and listing helpers switch with it. Files remain the default.
+- Deploy turns on `APPROVALS_BACKEND`, `RUN_CHECKPOINT_BACKEND` and `RUN_STATE_BACKEND` as PostgreSQL, alongside `V2_SUPPORT_AGENTS`. Existing file-based runs are not migrated, and nobody uses the app yet. Lineage and idempotency locks remain file locks on Azure Files, so multi-replica concurrency is not covered. Drafts and contract documents stay on disk as markdown or JSON files. Three run-state tests run when `SCOPEPILOT_TEST_PG_DSN` is set.
+
+## P2 approval requests and audit log in PostgreSQL behind a flag (17 December 2026)
+
+- Migration `005_approval_audit.sql` adds `runs.audit_log`. `backend/scopepilot/pg_approval_store.py` stores request documents in `runs.documents` and audit records in `runs.audit_log`. The lineage lock is a PostgreSQL advisory lock on a dedicated connection. Approved and draft markdown stays on disk under the approvals folder.
+- `approvals.py` routes request reads and writes, the audit log and the lineage lock through the store, so the file behaviour is unchanged by default. `APPROVALS_BACKEND=postgres` selects the database store in the API.
+- The approval test suite runs against both stores when `SCOPEPILOT_TEST_PG_DSN` is set (two file-layout failure tests are skipped for PostgreSQL until a save-path failure hook exists).
+
+## P2 run documents in PostgreSQL (17 December 2026)
+
+- Added migration `004_run_documents.sql` and `backend/scopepilot/pg_documents.py`: JSON documents for run state keyed by (kind, key), with a version column. Writes with `expected_version` refuse stale writers; creates refuse existing keys. Names are validated. Four database tests.
+- Not yet used by the API; approvals, requests and drafts still use files. Switching them over is the next step.
+
 ## P2 run checkpoints in PostgreSQL behind a flag (17 December 2026)
 
 - `run_chain` accepts a `checkpoint_store`. `RunCheckpoints` adapts the PostgreSQL checkpoint store to the same interface as the file store.
@@ -8,6 +24,10 @@
 ## P5 outbound transport, off by default (17 December 2026)
 
 - Added `backend/scopepilot/outbound.py`: a Resend transport for explicit draft sends. Sending requires `OUTBOUND_SEND_ENABLED=true`; with the flag off, the transport raises before any network call. Each send uses the draft version id as the idempotency key. No endpoint calls it yet, so nothing is sent. Two tests.
+## P4 support agents enabled on the API (17 December 2026)
+
+- The deploy sets `V2_SUPPORT_AGENTS=true`, so `/support/team-overview` and `/support/technical-answer` are live. They reuse the existing agents with no new versions, no tools and no writes.
+
 ## P4 team and technical-knowledge agents wired, read-only and off by default (17 December 2026)
 
 - Added `backend/scopepilot/agents/support_agents.py` and `POST /support/team-overview` and `POST /support/technical-answer`. They call the existing `team-resource-agent` and `technical-knowledge-agent` by name, with no new agent versions, no tools and no writes. Replies are returned as the agent's JSON object; nothing is saved.

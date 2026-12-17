@@ -81,12 +81,41 @@ def _state_file(run_id: str) -> Path:
         raise HTTPException(404, "Unknown run") from None
 
 
+def _run_state_in_database() -> bool:
+    """Run state in PostgreSQL when RUN_STATE_BACKEND=postgres. Files remain the default."""
+    return os.environ.get("RUN_STATE_BACKEND", "").strip().lower() == "postgres"
+
+
 def _save(state: dict) -> None:
+    if _run_state_in_database():
+        from . import database, pg_documents
+
+        connection = database.connect()
+        try:
+            pg_documents.upsert(connection, "runs", state["id"], state)
+        finally:
+            connection.close()
+        return
     path = _state_file(state["id"])
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
     os.replace(temporary, path)
+
+
+def _all_states() -> list[dict]:
+    """Every saved run state, from PostgreSQL or from the files in the api folder."""
+    if _run_state_in_database():
+        from . import database, pg_documents
+
+        connection = database.connect()
+        try:
+            keys = pg_documents.keys(connection, "runs")
+            rows = [pg_documents.get(connection, "runs", key) for key in keys]
+        finally:
+            connection.close()
+        return [row[1] for row in rows if row]
+    return [json.loads(path.read_text(encoding="utf-8")) for path in (RUNS / "api").glob("*.json")]
 
 
 def _lineage_lock(lineage_id: str) -> Path:
@@ -212,8 +241,7 @@ def _submission_fingerprint(
 
 
 def _find_idempotent_run(key_hash: str) -> dict | None:
-    for path in (RUNS / "api").glob("*.json"):
-        state = json.loads(path.read_text(encoding="utf-8"))
+    for state in _all_states():
         if state.get("idempotency_key_hash") == key_hash:
             return state
     return None
@@ -291,6 +319,19 @@ def _proposal_transcript_issues(result: dict, transcript: str) -> list[dict]:
 
 
 def _load(run_id: str) -> dict:
+    if _run_state_in_database():
+        from . import database, pg_documents
+
+        connection = database.connect()
+        try:
+            row = pg_documents.get(connection, "runs", run_id)
+        except ValueError:
+            row = None
+        finally:
+            connection.close()
+        if row is None:
+            raise HTTPException(404, "Unknown run")
+        return row[1]
     path = _state_file(run_id)
     if not path.exists():
         raise HTTPException(404, "Unknown run")
@@ -299,8 +340,7 @@ def _load(run_id: str) -> dict:
 
 def _lineage_states(lineage_id: str) -> list[dict]:
     states = []
-    for path in (RUNS / "api").glob("*.json"):
-        state = json.loads(path.read_text(encoding="utf-8"))
+    for state in _all_states():
         if (state.get("lineage_id") or state["id"]) == lineage_id:
             states.append(state)
     return sorted(states, key=lambda item: (item.get("lineage_sequence", 0), item["created_at"]))
@@ -363,7 +403,7 @@ def _revision_context(
 
     approved = False
     try:
-        approved = approvals.find_request(RUNS / "approvals", latest["id"])["status"] == "approved"
+        approved = approvals.find_request(_approvals_store(), latest["id"])["status"] == "approved"
     except approvals.ApprovalError:
         pass
     prior_requirements = previous_scope.get("functional_requirements", []) + previous_scope.get(
@@ -527,7 +567,7 @@ def _execute(state: dict, transcript: str, audio: Path | None, options: dict, li
                 result = run_chain(
                 transcript,
                 run_id=state["id"],
-                proposal_version=approvals.next_version(RUNS / "approvals", state["lineage_id"]),
+                proposal_version=approvals.next_version(_approvals_store(), state["lineage_id"]),
                 revision_context=revision_context,
                 previous_result=previous_result,
                 previous_fingerprints=previous_result.get("agent_input_fingerprints", {}),
@@ -621,7 +661,7 @@ def _execute(state: dict, transcript: str, audio: Path | None, options: dict, li
         _save(state)
         if result.get("proposal", {}).get("status") == "draft":
             request = approvals.create_request(
-                RUNS / "approvals",
+                _approvals_store(),
                 {
                     **result,
                     "lineage_id": state["lineage_id"],
@@ -641,6 +681,15 @@ def _execute(state: dict, transcript: str, audio: Path | None, options: dict, li
             _save(state)
         finally:
             _release_file_lock(lineage_lock_fd)
+
+def _approvals_store():
+    """Approval records on disk by default; PostgreSQL when APPROVALS_BACKEND=postgres."""
+    from .pg_approval_store import PgRequestStore
+
+    if os.environ.get("APPROVALS_BACKEND", "").strip().lower() == "postgres":
+        return PgRequestStore(RUNS / "approvals")
+    return RUNS / "approvals"
+
 
 
 def _run_checkpoint_store(run_id: str):
@@ -667,8 +716,7 @@ async def lifespan(app: FastAPI):
             connection.close()
         logging.getLogger(__name__).info("Applied %d PostgreSQL migration(s)", len(applied))
     # Only recover runs whose lineage lock is not held by another live worker.
-    for path in (RUNS / "api").glob("*.json"):
-        state = json.loads(path.read_text(encoding="utf-8"))
+    for state in _all_states():
         has_result = isinstance(state.get("result"), dict)
         if state["status"] in ("queued", "running") or (state["status"] == "failed" and has_result):
             lineage_id = state.get("lineage_id") or state["id"]
@@ -701,7 +749,7 @@ async def lifespan(app: FastAPI):
                     updates = {"status": recovered_status, "error": None}
                     if proposal.get("status") == "draft":
                         request = approvals.ensure_request(
-                            RUNS / "approvals",
+                            _approvals_store(),
                             {
                                 **result,
                                 "lineage_id": latest.get("lineage_id") or latest["id"],
@@ -713,7 +761,7 @@ async def lifespan(app: FastAPI):
                     _save({**latest, **updates})
             finally:
                 _release_file_lock(lock_fd)
-    approvals.reconcile_all_lineages(RUNS / "approvals")
+    approvals.reconcile_all_lineages(_approvals_store())
     yield
     telemetry.flush()
 
@@ -1004,8 +1052,7 @@ def _queue_new(
     state = None
     try:
         sequences = []
-        for path in (RUNS / "api").glob("*.json"):
-            earlier = json.loads(path.read_text(encoding="utf-8"))
+        for earlier in _all_states():
             if (earlier.get("lineage_id") or earlier["id"]) == lineage_id:
                 sequences.append(earlier.get("lineage_sequence", 0))
         state = {
@@ -1247,7 +1294,7 @@ def revalidate_proposal(run_id: str) -> dict:
         if visibility.exists() and visibility.read_text() != "active":
             raise HTTPException(409, "Only an active run can be rechecked.")
         latest = _lineage_states(lineage_id)[-1]
-        store = RUNS / "approvals"
+        store = _approvals_store()
         if latest.get("proposal_rechecked_from") == source_id:
             if latest["status"] == "running":
                 return _finish_staged_proposal(latest, store)
@@ -1384,7 +1431,7 @@ class ScopeConfirmation(ScopeAddition):
 
 def _scope_change_basis(source: dict, text: str) -> tuple[dict, dict]:
     request = _revision_request(source["id"])
-    store = RUNS / "approvals"
+    store = _approvals_store()
     if request["status"] != "approved" or not approvals.is_approval_valid(store, source["id"]):
         raise HTTPException(409, "An unchanged approved proposal is required.")
     visibility = _visibility_path(source["id"])
@@ -1458,7 +1505,7 @@ def save_proposal_revision(run_id: str, body: EditorialConfirmation) -> dict:
     descriptor = _acquire_lineage(lineage_id)
     try:
         latest = _lineage_states(lineage_id)[-1]
-        store = RUNS / "approvals"
+        store = _approvals_store()
         if (latest.get("editorial_parent") == source_id
                 and latest.get("editorial_preview_id") == body.preview_id):
             return _finish_staged_proposal(latest, store) if latest["status"] == "running" else _submission_response(latest)
@@ -1514,7 +1561,7 @@ def save_proposal_revision(run_id: str, body: EditorialConfirmation) -> dict:
 @app.get("/runs/{run_id}/implementation-checklist")
 def get_implementation_checklist(run_id: str) -> dict:
     request = _request(run_id)
-    if request["status"] != "approved" or not approvals.is_approval_valid(RUNS / "approvals", request["id"]):
+    if request["status"] != "approved" or not approvals.is_approval_valid(_approvals_store(), request["id"]):
         raise HTTPException(409, "An unchanged, approved proposal is required to create an implementation checklist.")
     return implementation_checklist(request, (_load(run_id).get("result") or {}).get("confirmed_scope_deliverable"))
 
@@ -1544,11 +1591,10 @@ def change_visibility(run_id: str, change: RunVisibility) -> RunVisibility:
 @app.get("/runs")
 def list_runs() -> list[dict]:
     """Newest first, with what a list needs."""
-    approvals.reconcile_all_lineages(RUNS / "approvals")
-    requests = {r["id"]: r for r in approvals.list_requests(RUNS / "approvals")}
+    approvals.reconcile_all_lineages(_approvals_store())
+    requests = {r["id"]: r for r in approvals.list_requests(_approvals_store())}
     runs = []
-    for path in (RUNS / "api").glob("*.json"):
-        state = json.loads(path.read_text(encoding="utf-8"))
+    for state in _all_states():
         given = state.get("input") or {}
         result = state.get("result") or {}
         request = requests.get(state["id"])
@@ -1567,7 +1613,7 @@ def list_runs() -> list[dict]:
                 "status": request["status"] if request else state["status"],
                 "approval_status": request["status"] if request else None,
                 "has_contract_draft": bool(request and request["status"] == "approved"
-                                           and contract_draft_path(RUNS / "approvals", state["id"]).is_file()),
+                                           and contract_draft_path(_approvals_store(), state["id"]).is_file()),
                 "lineage_id": state.get("lineage_id") or state["id"],
                 "parent_run_id": state.get("parent_run_id"),
                 "supersedes_run_id": state.get("supersedes_run_id")
@@ -1597,10 +1643,9 @@ def list_runs() -> list[dict]:
 
 
 def _lineage_history(lineage_id: str) -> list[dict]:
-    requests = {request["id"]: request for request in approvals.list_requests(RUNS / "approvals")}
+    requests = {request["id"]: request for request in approvals.list_requests(_approvals_store())}
     history = []
-    for path in (RUNS / "api").glob("*.json"):
-        state = json.loads(path.read_text(encoding="utf-8"))
+    for state in _all_states():
         if (state.get("lineage_id") or state["id"]) != lineage_id:
             continue
         request = requests.get(state["id"])
@@ -1623,7 +1668,7 @@ def _lineage_history(lineage_id: str) -> list[dict]:
 @app.get("/runs/{run_id}")
 def get_run(run_id: str) -> dict:
     """The owner's view, including internal figures."""
-    approvals.reconcile_all_lineages(RUNS / "approvals")
+    approvals.reconcile_all_lineages(_approvals_store())
     state = _load(run_id)
     state.pop("idempotency_key_hash", None)
     state.pop("submission_fingerprint", None)
@@ -1635,10 +1680,10 @@ def get_run(run_id: str) -> dict:
     state["transcript"] = given.get("transcript", "")
     state["clarifications"] = _clarifications_for_state(state)
     try:
-        request = approvals.find_request(RUNS / "approvals", state["id"])
+        request = approvals.find_request(_approvals_store(), state["id"])
         state["approval_status"] = request["status"]
         state["has_contract_draft"] = request["status"] == "approved" and contract_draft_path(
-            RUNS / "approvals", state["id"]
+            _approvals_store(), state["id"]
         ).is_file()
         state["proposal_version"] = request["version"]
         state["supersedes_run_id"] = state.get("supersedes_run_id") or request.get("supersedes_run_id")
@@ -1660,14 +1705,14 @@ def get_run(run_id: str) -> dict:
 @app.get("/runs/{run_id}/proposal")
 def get_proposal(run_id: str) -> dict:
     """The customer view only."""
-    approvals.reconcile_all_lineages(RUNS / "approvals")
+    approvals.reconcile_all_lineages(_approvals_store())
     request = _request(run_id)
-    approved = approvals.is_approval_valid(RUNS / "approvals", request["id"])
+    approved = approvals.is_approval_valid(_approvals_store(), request["id"])
     document = request["document"]
     if approved:
-        document = (RUNS / "approvals" / request["id"] / "approved.md").read_text(encoding="utf-8")
+        document = (_approvals_store() / request["id"] / "approved.md").read_text(encoding="utf-8")
     elif request.get("superseded_from_status") == "approved":
-        historical_approval = RUNS / "approvals" / request["id"] / "approved.md"
+        historical_approval = _approvals_store() / request["id"] / "approved.md"
         if historical_approval.exists():
             document = historical_approval.read_text(encoding="utf-8")
     return {
@@ -1750,7 +1795,7 @@ def decide(run_id: str, approval: Approval) -> dict:
     request = _request(run_id)
     try:
         updated = approvals.decide(
-            RUNS / "approvals",
+            _approvals_store(),
             request["id"],
             approval.decision,
             approval.by,
@@ -1772,7 +1817,7 @@ class Contract(BaseModel):
 def get_contract(run_id: str) -> dict:
     request = _request(run_id)
     try:
-        document = read_contract(RUNS / "approvals", request)
+        document = read_contract(_approvals_store(), request)
     except approvals.ApprovalError as error:
         raise HTTPException(409, str(error)) from None
     return {"document": document}
@@ -1782,7 +1827,7 @@ def get_contract(run_id: str) -> dict:
 def contract(run_id: str, details: Contract) -> dict:
     request = _request(run_id)
     try:
-        path = create_contract(RUNS / "approvals", request["id"], details.customer_org_no, details.customer_address)
+        path = create_contract(_approvals_store(), request["id"], details.customer_org_no, details.customer_address)
     except approvals.ApprovalError as error:
         raise HTTPException(409, str(error)) from None
     return {"status": "draft, requires legal review", "document": path.read_text(encoding="utf-8")}
@@ -1791,6 +1836,6 @@ def contract(run_id: str, details: Contract) -> dict:
 def _request(run_id: str) -> dict:
     state = _load(run_id)
     try:
-        return approvals.find_request(RUNS / "approvals", state["id"])
+        return approvals.find_request(_approvals_store(), state["id"])
     except approvals.ApprovalError:
         raise HTTPException(404, "This run has no proposal") from None
