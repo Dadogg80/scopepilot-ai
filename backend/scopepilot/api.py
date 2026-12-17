@@ -522,15 +522,21 @@ def _execute(state: dict, transcript: str, audio: Path | None, options: dict, li
                     "output": saved["meeting_intelligence"],
                     "fingerprint": saved["agent_input_fingerprints"]["meeting_intelligence"],
                 }
-            result = run_chain(
+            checkpoint_connection, checkpoint_store = _run_checkpoint_store(state["id"])
+            try:
+                result = run_chain(
                 transcript,
                 run_id=state["id"],
                 proposal_version=approvals.next_version(RUNS / "approvals", state["lineage_id"]),
                 revision_context=revision_context,
                 previous_result=previous_result,
                 previous_fingerprints=previous_result.get("agent_input_fingerprints", {}),
+                checkpoint_store=checkpoint_store,
                 **options,
-            )
+                )
+            finally:
+                if checkpoint_connection is not None:
+                    checkpoint_connection.close()
         with telemetry.span("clarification.reconcile", {"run.id": state["id"]}) as current:
             questions = _clarification_questions(result)
             records, report = clarifications.reconcile_revision(
@@ -635,6 +641,16 @@ def _execute(state: dict, transcript: str, audio: Path | None, options: dict, li
             _save(state)
         finally:
             _release_file_lock(lineage_lock_fd)
+
+
+def _run_checkpoint_store(run_id: str):
+    """Off by default. RUN_CHECKPOINT_BACKEND=postgres stores committed agent outputs in PostgreSQL."""
+    if os.environ.get("RUN_CHECKPOINT_BACKEND", "").strip().lower() != "postgres":
+        return None, None
+    from . import database, pg_checkpoints
+
+    connection = database.connect()
+    return connection, pg_checkpoints.RunCheckpoints(connection, run_id)
 
 
 @asynccontextmanager

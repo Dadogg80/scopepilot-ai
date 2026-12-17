@@ -48,3 +48,11 @@ def test_runs_are_isolated(connection):
 def test_invalid_stage_names_are_rejected(connection):
     with pytest.raises(ValueError):
         pg_checkpoints.commit(connection, "run-1", "bad-name", {})
+
+
+def test_run_checkpoints_adapter_matches_the_file_store_interface(connection):
+    store = pg_checkpoints.RunCheckpoints(connection, "run-9")
+    assert store.next_stage(["a_1", "b_2"]) == "a_1"
+    assert store.commit("a_1", {"x": 1})
+    assert store.committed("a_1") == {"x": 1}
+    assert store.next_stage(["a_1", "b_2"]) == "b_2"
