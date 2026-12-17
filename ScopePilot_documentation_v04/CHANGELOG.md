@@ -1,5 +1,10 @@
 # Changelog V3 → V4
 
+## P3 transcription stores audio in Blob before transcribing (17 December 2026)
+
+- `POST /transcriptions` stores the uploaded audio in the private `recordings` container when `RECORDINGS_BLOB_ENABLED=true`, before transcription. The response adds `recording` with the blob name, or `null` when storage is off. Storage failures return 503 and no transcript.
+- Two tests: storage off returns `recording: null`; storage on uploads the bytes and returns the blob name.
+
 ## P5 drafts and contract text in PostgreSQL, deployed (17 December 2026)
 
 - `DOCUMENTS_BACKEND=postgres` stores draft versions and contract text in `runs.documents` (kinds `drafts` and `contracts`). Files remain the default.

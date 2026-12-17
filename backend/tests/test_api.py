@@ -5,7 +5,7 @@ import pytest
 from fastapi import HTTPException
 from fastapi.testclient import TestClient
 
-from scopepilot import api, approvals, diagnostics, orchestrator, progress
+from scopepilot import api, approvals, diagnostics, orchestrator, progress, recording_store
 
 from test_approvals import result as approval_result
 
@@ -816,11 +816,33 @@ def test_audio_is_transcribed_and_not_kept(client, monkeypatch):
         seen["path"] = path
         return {"duration_ms": 900, "segments": [{"speaker": "Speaker 1", "start_ms": 0, "text": "Hello"}]}
 
+    monkeypatch.delenv("RECORDINGS_BLOB_ENABLED", raising=False)
     monkeypatch.setattr(api, "transcribe", fake)
     reply = client.post("/transcriptions", files={"audio": ("meeting.wav", b"RIFF")})
 
-    assert reply.json() == {"transcript": "[00:00] Speaker 1: Hello", "duration_ms": 900}
+    assert reply.json() == {"transcript": "[00:00] Speaker 1: Hello", "duration_ms": 900, "recording": None}
     assert not seen["path"].exists()
+
+
+def test_audio_is_stored_in_blob_before_transcription_when_enabled(client, monkeypatch):
+    stored = []
+
+    def fake_store(path):
+        stored.append(path.read_bytes())
+        return "2026/12/17/abc.audio"
+
+    def fake(path):
+        assert path.exists()
+        return {"duration_ms": 900, "segments": [{"speaker": "Speaker 1", "start_ms": 0, "text": "Hello"}]}
+
+    monkeypatch.setenv("RECORDINGS_BLOB_ENABLED", "true")
+    monkeypatch.setattr(recording_store, "store", fake_store)
+    monkeypatch.setattr(api, "transcribe", fake)
+    reply = client.post("/transcriptions", files={"audio": ("meeting.wav", b"RIFF")})
+
+    assert reply.status_code == 200
+    assert reply.json()["recording"] == "2026/12/17/abc.audio"
+    assert stored == [b"RIFF"]
 
 
 class BusyService:
