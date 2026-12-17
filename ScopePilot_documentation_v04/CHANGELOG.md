@@ -4,6 +4,10 @@
 
 - The deploy job now ensures a private Blob container `recordings` in the storage account that backs the `runs` Azure Files volume (no new account). It is idempotent, uses `--public-access off`, and runs after the container-app login. Not yet used by the application; no retention or automatic deletion is enabled.
 
+## P5 persisted drafts with explicit send (17 December 2026)
+
+- Added `backend/scopepilot/drafts.py`: append-only clarification and offer versions. Saving and reopening never send. `send` transmits one stored version once through an injected transport. Known limit: a crash between transport and the sent flag can resend, so the transport must be idempotent. No Resend integration yet. Five tests.
+
 ## P2 stage worker with leases and kill-and-resume proof (17 December 2026)
 
 - Added `backend/scopepilot/stage_worker.py`: an exclusive run lease (O_EXCL), stale-lease takeover, and committed stages in order via the checkpoint store. Four tests, including a real subprocess killed mid-stage that a second worker resumes without rerunning committed stages. The lease is file-based; PostgreSQL claims follow when the database lands.
