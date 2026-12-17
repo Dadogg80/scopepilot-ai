@@ -1,5 +1,10 @@
 # Changelog V3 → V4
 
+## P2 run documents in PostgreSQL (17 December 2026)
+
+- Added migration `004_run_documents.sql` and `backend/scopepilot/pg_documents.py`: JSON documents for run state keyed by (kind, key), with a version column. Writes with `expected_version` refuse stale writers; creates refuse existing keys. Names are validated. Four database tests.
+- Not yet used by the API; approvals, requests and drafts still use files. Switching them over is the next step.
+
 ## P2 run checkpoints in PostgreSQL behind a flag (17 December 2026)
 
 - `run_chain` accepts a `checkpoint_store`. `RunCheckpoints` adapts the PostgreSQL checkpoint store to the same interface as the file store.
