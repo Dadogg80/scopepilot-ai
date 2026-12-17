@@ -190,6 +190,16 @@ jobs:
           POSTGRES_DATABASE: scopepilot
           POSTGRES_MIGRATE_ON_STARTUP: "true"
         run: python3 scripts/deploy_azure.py
+      - name: Report applied PostgreSQL migrations to the commit
+        if: always()
+        continue-on-error: true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -uo pipefail
+          fqdn=$(az containerapp show --name ca-scopepilot-api --resource-group rg-scopepilot --query properties.configuration.ingress.fqdn -o tsv 2>/dev/null)
+          result=$(curl -fsS --max-time 30 "https://$fqdn/health/database" 2>/dev/null || echo 'unavailable')
+          gh api "repos/$GITHUB_REPOSITORY/commits/$GITHUB_SHA/comments" -f body="Applied migrations check: $result" --jq .html_url
       - name: Remove registry login
         if: always()
         run: docker logout scopepilotacr.azurecr.io
