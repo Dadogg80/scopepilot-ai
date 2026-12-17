@@ -193,6 +193,9 @@ jobs:
           APPROVALS_BACKEND: "postgres"
           RUN_CHECKPOINT_BACKEND: "postgres"
           RUN_STATE_BACKEND: "postgres"
+          RECORDINGS_BLOB_ENABLED: "false"
+          RECORDINGS_BLOB_ACCOUNT_URL: "https://stscopepilot1309317395.blob.core.windows.net"
+          RECORDINGS_RETENTION_DAYS: "30"
         run: python3 scripts/deploy_azure.py
       - name: Report applied PostgreSQL migrations to the commit
         if: always()
