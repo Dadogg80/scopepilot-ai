@@ -1,5 +1,11 @@
 # Changelog V3 → V4
 
+## P2 approval requests and audit log in PostgreSQL behind a flag (17 December 2026)
+
+- Migration `005_approval_audit.sql` adds `runs.audit_log`. `backend/scopepilot/pg_approval_store.py` stores request documents in `runs.documents` and audit records in `runs.audit_log`. The lineage lock is a PostgreSQL advisory lock on a dedicated connection. Approved and draft markdown stays on disk under the approvals folder.
+- `approvals.py` routes request reads and writes, the audit log and the lineage lock through the store, so the file behaviour is unchanged by default. `APPROVALS_BACKEND=postgres` selects the database store in the API.
+- The approval test suite runs against both stores when `SCOPEPILOT_TEST_PG_DSN` is set (two file-layout failure tests are skipped for PostgreSQL until a save-path failure hook exists).
+
 ## P2 run documents in PostgreSQL (17 December 2026)
 
 - Added migration `004_run_documents.sql` and `backend/scopepilot/pg_documents.py`: JSON documents for run state keyed by (kind, key), with a version column. Writes with `expected_version` refuse stale writers; creates refuse existing keys. Names are validated. Four database tests.

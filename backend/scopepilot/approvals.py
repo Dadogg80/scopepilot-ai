@@ -19,6 +19,8 @@ import os
 from contextlib import contextmanager
 from datetime import date, datetime, timezone
 from pathlib import Path
+
+from .pg_approval_store import PgRequestStore
 from typing import Iterator
 
 from .proposal import render
@@ -34,6 +36,10 @@ class ApprovalError(RuntimeError):
 @contextmanager
 def lineage_guard(store: Path, lineage_id: str) -> Iterator[None]:
     """Serialize proposal lifecycle changes within one lineage across workers."""
+    if isinstance(store, PgRequestStore):
+        with store.lineage_lock(lineage_id):
+            yield
+        return
     lock_dir = store / ".locks"
     lock_dir.mkdir(parents=True, exist_ok=True)
     lock_name = hashlib.sha256(lineage_id.encode("utf-8")).hexdigest() + ".lock"
@@ -101,7 +107,7 @@ def ensure_request(store: Path, result: dict) -> dict:
         if request and request["status"] == "abandoned":
             request["status"] = "preparing"
             request.pop("abandoned_at", None)
-            _write(store / request["id"] / "request.json", json.dumps(request, indent=2, ensure_ascii=False))
+            _save_request(store, request)
             _reconcile_lineage_locked(store, lineage_id)
             request = next(item for item in _list_requests_raw(store) if item["id"] == result["run_id"])
         return request or _create_request_locked(store, result)
@@ -121,7 +127,7 @@ def _create_request_locked(store: Path, result: dict) -> dict:
         and request["status"] == "awaiting_approval"
     ]
     supersedes = previous[-1] if previous else None
-    folder = store / result["run_id"]
+    folder = _folder(store, result["run_id"])
     folder.mkdir(parents=True, exist_ok=True)  # resume an interrupted write for this run id
 
     request = {
@@ -157,11 +163,11 @@ def _create_request_locked(store: Path, result: dict) -> dict:
         "decision": None,
     }
     _write(folder / "draft.md", DRAFT_BANNER + proposal["document"])
-    _write(folder / "request.json", json.dumps(request, indent=2, ensure_ascii=False))
+    _save_request(store, request)
     if supersedes:
         _supersede_lineage_requests(store, lineage_id, request)
     request["status"] = "awaiting_approval"
-    _write(folder / "request.json", json.dumps(request, indent=2, ensure_ascii=False))
+    _save_request(store, request)
     return request
 
 
@@ -188,7 +194,7 @@ def _supersede_lineage_requests(store: Path, lineage_id: str, replacement: dict)
             superseded_by=replacement["id"],
             superseded_at=superseded_at,
         )
-        _write(store / previous["id"] / "request.json", json.dumps(previous, indent=2, ensure_ascii=False))
+        _save_request(store, previous)
 
 
 def _append_supersede_audit(store: Path, previous: dict, replacement: dict) -> None:
@@ -206,19 +212,11 @@ def _append_supersede_audit(store: Path, previous: dict, replacement: dict) -> N
         "valid_until": previous["valid_until"],
         "superseded_by": replacement["id"],
     }
-    with (store / "audit.jsonl").open("a", encoding="utf-8") as log:
-        log.write(json.dumps(record, ensure_ascii=False) + "\n")
+    _append_audit(store, record)
 
 
 def _has_supersede_audit(store: Path, proposal_id: str, replacement_id: str) -> bool:
-    path = store / "audit.jsonl"
-    if not path.exists():
-        return False
-    for line in path.read_text(encoding="utf-8").splitlines():
-        try:
-            record = json.loads(line)
-        except json.JSONDecodeError:
-            continue
+    for record in _audit_records(store):
         if (
             record.get("decision") == "supersede"
             and record.get("proposal_id") == proposal_id
@@ -228,12 +226,13 @@ def _has_supersede_audit(store: Path, proposal_id: str, replacement_id: str) -> 
     return False
 
 
-def _list_requests_raw(store: Path) -> list[dict]:
-    files = store.glob("*/request.json") if store.exists() else []
-    return sorted(
-        (json.loads(path.read_text(encoding="utf-8")) for path in files),
-        key=lambda request: (request.get("lineage_sequence", 0), request["created_at"]),
-    )
+def _list_requests_raw(store) -> list[dict]:
+    if isinstance(store, PgRequestStore):
+        bodies = store.list_bodies()
+    else:
+        files = store.glob("*/request.json") if store.exists() else []
+        bodies = [json.loads(path.read_text(encoding="utf-8")) for path in files]
+    return sorted(bodies, key=lambda request: (request.get("lineage_sequence", 0), request["created_at"]))
 
 
 def list_requests(store: Path) -> list[dict]:
@@ -264,7 +263,7 @@ def _reconcile_lineage_locked(store: Path, lineage_id: str) -> None:
         previous = next((r for r in requests if r["id"] == staged.get("supersedes_run_id")), None)
         if staged.get("supersedes_run_id") and previous is None:
             staged.update(status="abandoned", abandoned_at=_now())
-            _write(store / staged["id"] / "request.json", json.dumps(staged, indent=2, ensure_ascii=False))
+            _save_request(store, staged)
             continue
         if previous and staged.get("supersedes_run_id"):
             _append_supersede_audit(store, previous, staged)
@@ -275,9 +274,9 @@ def _reconcile_lineage_locked(store: Path, lineage_id: str) -> None:
                     superseded_by=staged["id"],
                     superseded_at=_now(),
                 )
-                _write(store / previous["id"] / "request.json", json.dumps(previous, indent=2, ensure_ascii=False))
+                _save_request(store, previous)
         staged["status"] = "awaiting_approval"
-        _write(store / staged["id"] / "request.json", json.dumps(staged, indent=2, ensure_ascii=False))
+        _save_request(store, staged)
         requests = [staged if item["id"] == staged["id"] else item for item in requests]
         if previous:
             previous["status"] = "superseded"
@@ -349,7 +348,7 @@ def _decide_locked(
     if decision not in DECISIONS:
         raise ApprovalError(f"Unknown decision {decision!r}")
     request = find_request(store, id_prefix)
-    folder = store / request["id"]
+    folder = _folder(store, request["id"])
     comment, by = comment.strip(), by.strip()
     if not by:
         raise ApprovalError("Who is deciding? Give a name")
@@ -393,12 +392,11 @@ def _decide_locked(
         "valid_until": request["valid_until"],
     }
     # The log first: a decision must never take effect without being recorded.
-    with (store / "audit.jsonl").open("a", encoding="utf-8") as log:
-        log.write(json.dumps(record, ensure_ascii=False) + "\n")
+    _append_audit(store, record)
     if decision == "approve":
         _write(folder / "approved.md", document)
     request.update(status=DECISIONS[decision], decision=record)
-    _write(folder / "request.json", json.dumps(request, indent=2, ensure_ascii=False))
+    _save_request(store, request)
     return request
 
 
@@ -413,7 +411,7 @@ def is_approval_valid(store: Path, id_prefix: str) -> bool:
 
 
 def _is_approval_valid_locked(store: Path, request: dict) -> bool:
-    approved = store / request["id"] / "approved.md"
+    approved = _folder(store, request["id"]) / "approved.md"
     return (
         request["status"] == "approved"
         and approved.exists()
@@ -433,3 +431,37 @@ def _write(path: Path, text: str) -> None:
     temporary = path.with_suffix(path.suffix + ".tmp")
     temporary.write_text(text, encoding="utf-8")
     os.replace(temporary, path)
+
+
+def _folder(store, request_id: str) -> Path:
+    return store.folder(request_id) if isinstance(store, PgRequestStore) else store / request_id
+
+
+def _save_request(store, request: dict) -> None:
+    if isinstance(store, PgRequestStore):
+        store.save(request)
+        return
+    _write(store / request["id"] / "request.json", json.dumps(request, indent=2, ensure_ascii=False))
+
+
+def _append_audit(store, record: dict) -> None:
+    if isinstance(store, PgRequestStore):
+        store.append_audit(record)
+        return
+    with (store / "audit.jsonl").open("a", encoding="utf-8") as log:
+        log.write(json.dumps(record, ensure_ascii=False) + "\n")
+
+
+def _audit_records(store) -> list[dict]:
+    if isinstance(store, PgRequestStore):
+        return store.audit_records()
+    path = store / "audit.jsonl"
+    if not path.exists():
+        return []
+    records = []
+    for line in path.read_text(encoding="utf-8").splitlines():
+        try:
+            records.append(json.loads(line))
+        except json.JSONDecodeError:
+            continue
+    return records

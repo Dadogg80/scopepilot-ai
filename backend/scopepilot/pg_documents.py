@@ -62,3 +62,21 @@ def keys(connection, kind: str) -> list[str]:
     with connection.cursor() as cursor:
         cursor.execute("SELECT key FROM runs.documents WHERE kind = %s ORDER BY key", (kind,))
         return [row[0] for row in cursor.fetchall()]
+
+
+def upsert(connection, kind: str, key: str, body: dict) -> int:
+    """Create or replace the document and return its version. For records the caller owns."""
+    _check("kind", kind)
+    _check("key", key)
+    payload = json.dumps(body, sort_keys=True, ensure_ascii=False)
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "INSERT INTO runs.documents (kind, key, body) VALUES (%s, %s, %s::jsonb) "
+            "ON CONFLICT (kind, key) DO UPDATE SET body = EXCLUDED.body, "
+            "version = runs.documents.version + 1, updated_at = now() RETURNING version",
+            (kind, key, payload),
+        )
+        version = cursor.fetchone()[0]
+    connection.commit()
+    return version
+
