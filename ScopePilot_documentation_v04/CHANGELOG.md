@@ -4,6 +4,10 @@
 
 - The deploy job now ensures a private Blob container `recordings` in the storage account that backs the `runs` Azure Files volume (no new account). It is idempotent, uses `--public-access off`, and runs after the container-app login. Not yet used by the application; no retention or automatic deletion is enabled.
 
+## P2 durable stage checkpoints (QA-03 foundation, 17 December 2026)
+
+- Added `backend/scopepilot/stage_checkpoints.py`: each validated stage output is committed atomically (temporary file, fsync, rename). Re-committing identical output is a no-op; different output for a committed stage is rejected. `next_stage` resumes at the first uncommitted stage. Seven fast tests cover a simulated crash between stages, idempotent recommit, conflicts, partial writes and invalid names. PostgreSQL, the worker and the pipeline wiring are not yet done.
+
 ## V2 P0 gate map (16 December 2026)
 
 - The V2 P0 gates for scope preservation, confirmed scope addition, document recovery and currency are mapped to existing fast tests in the V4 test plan (08). No application code or new test changed; all five mapped tests pass.
