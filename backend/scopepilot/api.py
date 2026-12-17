@@ -1848,13 +1848,14 @@ def support_technical_answer(request: KnowledgeRequest) -> dict:
 def create_transcription(audio: UploadFile = File(...)) -> dict:
     """Audio to text, so that the owner can correct it before starting a run."""
     folder = Path(tempfile.mkdtemp())
+    recording = None
     try:
         saved = folder / f"audio{Path(audio.filename or '').suffix[:8]}"
         with saved.open("wb") as target:
             shutil.copyfileobj(audio.file, target)
         if recording_store.enabled():
             try:
-                recording_store.store(saved)
+                recording = recording_store.store(saved)
             except recording_store.RecordingStoreError as error:
                 raise HTTPException(503, str(error)) from None
         transcript = transcribe(saved)
@@ -1864,7 +1865,8 @@ def create_transcription(audio: UploadFile = File(...)) -> dict:
         raise HTTPException(502, describe_error(error)) from None
     finally:
         shutil.rmtree(folder, ignore_errors=True)  # local copy is always removed
-    return {"transcript": as_text(transcript), "duration_ms": transcript["duration_ms"]}
+    return {"transcript": as_text(transcript), "duration_ms": transcript["duration_ms"],
+            "recording": recording}
 
 
 class Approval(BaseModel):
