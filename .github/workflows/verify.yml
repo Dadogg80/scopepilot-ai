@@ -140,12 +140,12 @@ jobs:
             echo "== public access: Azure services only, Entra-only auth stays"
             az postgres flexible-server update --resource-group rg-scopepilot --name scopepilot-pg-ne \
               --public-access Enabled --output none 2>&1 && echo "public access enabled" || echo "public access failed"
-            az postgres flexible-server firewall-rule create --resource-group rg-scopepilot --name scopepilot-pg-ne \
-              --rule-name AllowAzureServices --start-ip-address 0.0.0.0 --end-ip-address 0.0.0.0 \
+            az postgres flexible-server firewall-rule create --resource-group rg-scopepilot --server-name scopepilot-pg-ne \
+              --name AllowAzureServices --start-ip-address 0.0.0.0 --end-ip-address 0.0.0.0 \
               --output none 2>&1 && echo "azure services rule ensured" || echo "azure services rule failed"
             echo "== database"
             az postgres flexible-server db create --resource-group rg-scopepilot --server-name scopepilot-pg-ne \
-              --database-name scopepilot --output none 2>&1 && echo "database scopepilot ensured" || echo "database step failed"
+              --name scopepilot --output none 2>&1 && echo "database scopepilot ensured" || echo "database step failed"
             echo "== API identity as Entra administrator"
             principal=$(az containerapp show --name ca-scopepilot-api --resource-group rg-scopepilot \
               --query identity.principalId -o tsv 2>&1)
