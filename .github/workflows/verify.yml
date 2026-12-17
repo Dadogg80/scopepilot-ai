@@ -183,6 +183,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
+      - name: Set PostgreSQL settings for the API (startup migrations)
+        run: |
+          set -euo pipefail
+          az containerapp update --name ca-scopepilot-api --resource-group rg-scopepilot \
+            --set-env-vars POSTGRES_HOST=scopepilot-pg-ne.postgres.database.azure.com \
+            POSTGRES_USER=ca-scopepilot-api POSTGRES_DATABASE=scopepilot POSTGRES_MIGRATE_ON_STARTUP=true \
+            --output none --only-show-errors
       - name: Controlled single-writer deployment
         run: python3 scripts/deploy_azure.py
       - name: Remove registry login
