@@ -1,5 +1,9 @@
 # Changelog V3 → V4
 
+## P3 recording Blob storage on in deploy (17 December 2026)
+
+- Deploy sets `RECORDINGS_BLOB_ENABLED=true`. The API identity has Storage Blob Data Contributor on the storage account, so `POST /transcriptions` stores each audio file in the private `recordings` container before transcribing. Retention is config only (`RECORDINGS_RETENTION_DAYS=30`); a lifecycle deletion rule is not deployed yet.
+
 ## P5 flag-gated draft send endpoint, off (17 December 2026)
 
 - Added `POST /runs/{run_id}/drafts/{kind}/{version}/send`. It sends one stored draft version to a recipient and subject supplied in the request, through `outbound.send_draft` and the Resend transport. The version is marked sent only after the provider accepts it, and a repeat send is refused.

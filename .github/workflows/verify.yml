@@ -193,7 +193,7 @@ jobs:
           APPROVALS_BACKEND: "postgres"
           RUN_CHECKPOINT_BACKEND: "postgres"
           RUN_STATE_BACKEND: "postgres"
-          RECORDINGS_BLOB_ENABLED: "false"
+          RECORDINGS_BLOB_ENABLED: "true"
           RECORDINGS_BLOB_ACCOUNT_URL: "https://stscopepilot1309317395.blob.core.windows.net"
           RECORDINGS_RETENTION_DAYS: "30"
           OUTBOUND_SEND_ENABLED: "false"
