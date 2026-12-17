@@ -45,7 +45,7 @@ from .agents.setup_preview import SetupPreviewBusy, SetupPreviewUnavailable, get
 from .agents.proposal_discussion import DiscussionUnavailable, discuss_proposal
 from .config import setting
 from . import recording_store
-from .contract import contract_draft_path, create_contract, read_contract
+from .contract import create_contract, has_contract, read_contract
 from .orchestrator import run_chain
 from .pricing_tool import MARKETS
 from .proposal import build_dto, check_draft, draft_from_public_basis, render
@@ -1091,6 +1091,10 @@ def _queue_new(
     return _submission_response(state)
 
 
+class DraftBody(BaseModel):
+    body: str = Field(min_length=1, max_length=20000)
+
+
 class SendDraft(BaseModel):
     to: str = Field(max_length=254)
     subject: str = Field(max_length=200)
@@ -1621,7 +1625,7 @@ def list_runs() -> list[dict]:
                 "status": request["status"] if request else state["status"],
                 "approval_status": request["status"] if request else None,
                 "has_contract_draft": bool(request and request["status"] == "approved"
-                                           and contract_draft_path(_approvals_store(), state["id"]).is_file()),
+                                           and _has_contract(state["id"])),
                 "lineage_id": state.get("lineage_id") or state["id"],
                 "parent_run_id": state.get("parent_run_id"),
                 "supersedes_run_id": state.get("supersedes_run_id")
@@ -1690,9 +1694,7 @@ def get_run(run_id: str) -> dict:
     try:
         request = approvals.find_request(_approvals_store(), state["id"])
         state["approval_status"] = request["status"]
-        state["has_contract_draft"] = request["status"] == "approved" and contract_draft_path(
-            _approvals_store(), state["id"]
-        ).is_file()
+        state["has_contract_draft"] = request["status"] == "approved" and _has_contract(state["id"])
         state["proposal_version"] = request["version"]
         state["supersedes_run_id"] = state.get("supersedes_run_id") or request.get("supersedes_run_id")
         state["status"] = request["status"]
@@ -1747,6 +1749,56 @@ class KnowledgeRequest(BaseModel):
     question: str
 
 
+def _documents_in_database() -> bool:
+    """Drafts and contract text in PostgreSQL when DOCUMENTS_BACKEND=postgres. Files remain the default."""
+    return os.environ.get("DOCUMENTS_BACKEND", "").strip().lower() == "postgres"
+
+
+def _has_contract(run_id: str) -> bool:
+    if _documents_in_database():
+        return _with_connection(lambda c: has_contract(_approvals_store(), run_id, c))
+    return has_contract(_approvals_store(), run_id)
+
+
+def _with_connection(action):
+    from . import database
+
+    connection = database.connect()
+    try:
+        return action(connection)
+    finally:
+        connection.close()
+
+
+@app.post("/runs/{run_id}/drafts/{kind}")
+def save_draft(run_id: str, kind: str, request: DraftBody) -> dict:
+    """Append a draft version. Saving sends nothing."""
+    if kind not in drafts.KINDS:
+        raise HTTPException(404, "Not found")
+    try:
+        if _documents_in_database():
+            from . import pg_drafts
+            return _with_connection(lambda c: pg_drafts.save_version(c, run_id, kind, request.body))
+        return drafts.save_version(RUNS, run_id, kind, request.body)
+    except drafts.DraftError as error:
+        raise HTTPException(409, str(error)) from None
+
+
+@app.get("/runs/{run_id}/drafts/{kind}")
+def reopen_draft(run_id: str, kind: str) -> dict:
+    """Latest draft version. Reopening sends and changes nothing."""
+    if kind not in drafts.KINDS:
+        raise HTTPException(404, "Not found")
+    if _documents_in_database():
+        from . import pg_drafts
+        record = _with_connection(lambda c: pg_drafts.reopen(c, run_id, kind))
+    else:
+        record = drafts.reopen(RUNS, run_id, kind)
+    if record is None:
+        raise HTTPException(404, "Not found")
+    return record
+
+
 @app.post("/runs/{run_id}/drafts/{kind}/{version}/send")
 def send_draft_version(run_id: str, kind: str, version: int, request: SendDraft) -> dict:
     """Send one stored draft version once. Off unless OUTBOUND_SEND_ENABLED=true; nothing sends otherwise."""
@@ -1754,8 +1806,15 @@ def send_draft_version(run_id: str, kind: str, version: int, request: SendDraft)
         raise HTTPException(404, "Not found")
     if not EMAIL_PATTERN.fullmatch(request.to.strip()) or not request.subject.strip() or len(request.subject) > 200:
         raise HTTPException(422, "A valid recipient and subject are required")
+    if kind not in drafts.KINDS:
+        raise HTTPException(404, "Not found")
     try:
-        record = outbound.send_draft(RUNS, run_id, kind, version, request.to.strip(), request.subject.strip())
+        transport = outbound.transport_for(run_id, kind, version, request.to.strip(), request.subject.strip())
+        if _documents_in_database():
+            from . import pg_drafts
+            record = _with_connection(lambda c: pg_drafts.send(c, run_id, kind, version, transport))
+        else:
+            record = drafts.send(RUNS, run_id, kind, version, transport)
     except outbound.OutboundDisabled:
         raise HTTPException(503, "Sending is not configured") from None
     except drafts.DraftError as error:
@@ -1843,7 +1902,10 @@ class Contract(BaseModel):
 def get_contract(run_id: str) -> dict:
     request = _request(run_id)
     try:
-        document = read_contract(_approvals_store(), request)
+        if _documents_in_database():
+            document = _with_connection(lambda c: read_contract(_approvals_store(), request, c))
+        else:
+            document = read_contract(_approvals_store(), request)
     except approvals.ApprovalError as error:
         raise HTTPException(409, str(error)) from None
     return {"document": document}
@@ -1853,10 +1915,18 @@ def get_contract(run_id: str) -> dict:
 def contract(run_id: str, details: Contract) -> dict:
     request = _request(run_id)
     try:
-        path = create_contract(_approvals_store(), request["id"], details.customer_org_no, details.customer_address)
+        if _documents_in_database():
+            from .contract import create_contract_text, save_contract_text
+            text = create_contract_text(_approvals_store(), request["id"], details.customer_org_no,
+                                        details.customer_address)
+            _with_connection(lambda c: save_contract_text(c, request["id"], text))
+        else:
+            path = create_contract(_approvals_store(), request["id"], details.customer_org_no,
+                                   details.customer_address)
+            text = path.read_text(encoding="utf-8")
     except approvals.ApprovalError as error:
         raise HTTPException(409, str(error)) from None
-    return {"status": "draft, requires legal review", "document": path.read_text(encoding="utf-8")}
+    return {"status": "draft, requires legal review", "document": text}
 
 
 def _request(run_id: str) -> dict:

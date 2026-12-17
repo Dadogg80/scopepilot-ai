@@ -48,11 +48,12 @@ def test_send_draft_sends_the_stored_version_once(tmp_path, monkeypatch):
     requests = []
     monkeypatch.setattr(outbound, "urlopen", lambda req, timeout: requests.append(req) or Response())
     drafts.save_version(tmp_path, "run-9", "offer", "Offer body")
-    record = outbound.send_draft(tmp_path, "run-9", "offer", 1, MESSAGE["to"], "Offer", environ=DRAFT_ENV)
+    transport = outbound.transport_for("run-9", "offer", 1, MESSAGE["to"], "Offer", environ=DRAFT_ENV)
+    record = drafts.send(tmp_path, "run-9", "offer", 1, transport)
     assert record["sent"] is True and len(requests) == 1
     assert requests[0].get_header("Idempotency-key") == "run-9:offer:1"
     with pytest.raises(drafts.DraftError):
-        outbound.send_draft(tmp_path, "run-9", "offer", 1, MESSAGE["to"], "Offer", environ=DRAFT_ENV)
+        drafts.send(tmp_path, "run-9", "offer", 1, transport)
     assert len(requests) == 1
 
 
@@ -63,10 +64,10 @@ def test_send_draft_refuses_when_flag_or_config_missing(tmp_path, monkeypatch):
     monkeypatch.setattr(outbound, "urlopen", lambda *a, **k: calls.append(a) or Response())
     drafts.save_version(tmp_path, "run-10", "offer", "Offer body")
     with pytest.raises(outbound.OutboundDisabled):
-        outbound.send_draft(tmp_path, "run-10", "offer", 1, MESSAGE["to"], "Offer", environ={})
+        outbound.transport_for("run-10", "offer", 1, MESSAGE["to"], "Offer", environ={})
     with pytest.raises(outbound.OutboundDisabled):
-        outbound.send_draft(tmp_path, "run-10", "offer", 1, MESSAGE["to"], "Offer",
-                            environ={"OUTBOUND_SEND_ENABLED": "true"})
+        outbound.transport_for("run-10", "offer", 1, MESSAGE["to"], "Offer",
+                               environ={"OUTBOUND_SEND_ENABLED": "true"})
     assert calls == []
     assert drafts.reopen(tmp_path, "run-10", "offer")["sent"] is False
 

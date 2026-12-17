@@ -47,11 +47,12 @@ class ResendTransport:
                 raise OutboundRejected("The provider did not accept the message")
 
 
-def send_draft(root, run_id: str, kind: str, version: int, to: str, subject: str,
-               environ=os.environ) -> dict:
-    """Send one stored draft version through Resend, exactly once. Refuses unless enabled and configured."""
-    from . import drafts
 
+def transport_for(run_id: str, kind: str, version: int, to: str, subject: str, environ=os.environ):
+    """Return the send function for one draft version. Refuses unless enabled and configured.
+
+    The caller hands it to drafts.send or pg_drafts.send, which store the sent flag.
+    """
     if not enabled(environ):
         raise OutboundDisabled("Outbound sending is disabled")
     api_key = environ.get("RESEND_API_KEY", "").strip()
@@ -64,4 +65,4 @@ def send_draft(root, run_id: str, kind: str, version: int, to: str, subject: str
     def deliver(body: str) -> None:
         transport(version_id, {"to": to, "subject": subject, "text": body})
 
-    return drafts.send(root, run_id, kind, version, deliver)
+    return deliver

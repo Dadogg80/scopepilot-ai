@@ -1,5 +1,12 @@
 # Changelog V3 → V4
 
+## P5 drafts and contract text in PostgreSQL, deployed (17 December 2026)
+
+- `DOCUMENTS_BACKEND=postgres` stores draft versions and contract text in `runs.documents` (kinds `drafts` and `contracts`). Files remain the default.
+- New routes: `POST /runs/{run_id}/drafts/{kind}` appends a version (saving sends nothing), and `GET /runs/{run_id}/drafts/{kind}` reads the latest one. The send route and the contract routes use the same store as the flag selects.
+- Send refuses to mark a version sent unless the transport succeeds, and each version has one send. The send path remains off until `OUTBOUND_SEND_ENABLED=true` and the mail provider settings are present.
+- Contract rendering is split from storage: `create_contract_text` renders, and the file or database store saves it. Contract text is read from the same store the flag selects.
+- Deploy sets `DOCUMENTS_BACKEND=postgres`. Existing file drafts and contract markdown are not migrated; nobody uses the app yet. Five tests run when `SCOPEPILOT_TEST_PG_DSN` is set.
 ## P3 recording Blob storage on in deploy (17 December 2026)
 
 - Deploy sets `RECORDINGS_BLOB_ENABLED=true`. The API identity has Storage Blob Data Contributor on the storage account, so `POST /transcriptions` stores each audio file in the private `recordings` container before transcribing. Retention is config only (`RECORDINGS_RETENTION_DAYS=30`); a lifecycle deletion rule is not deployed yet.
