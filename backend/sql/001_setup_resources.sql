@@ -1,4 +1,4 @@
--- Applied once by the migration runner (scopepilot.database.migrate) at API startup when POSTGRES_MIGRATE_ON_STARTUP=true.
+-- Explicit migration; do not apply automatically at API startup.
 BEGIN;
 CREATE SCHEMA IF NOT EXISTS setup;
 REVOKE ALL ON SCHEMA setup FROM PUBLIC;
