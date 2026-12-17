@@ -130,28 +130,35 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Install Container Apps CLI extension
         run: az extension add --name containerapp --upgrade --only-show-errors
-      - name: Inventory existing PostgreSQL details (read-only, log captured)
+      - name: Prepare existing PostgreSQL for the API (Entra auth, Azure services only)
         id: provision
         continue-on-error: true
         run: |
           log="$RUNNER_TEMP/provision.log"
           : > "$log"
           {
-            echo "== server"
+            echo "== public access: Azure services only, Entra-only auth stays"
+            az postgres flexible-server update --resource-group rg-scopepilot --name scopepilot-pg-ne \
+              --public-access Enabled --output none 2>&1 && echo "public access enabled" || echo "public access failed"
+            az postgres flexible-server firewall-rule create --resource-group rg-scopepilot --name scopepilot-pg-ne \
+              --rule-name AllowAzureServices --start-ip-address 0.0.0.0 --end-ip-address 0.0.0.0 \
+              --output none 2>&1 && echo "azure services rule ensured" || echo "azure services rule failed"
+            echo "== database"
+            az postgres flexible-server db create --resource-group rg-scopepilot --server-name scopepilot-pg-ne \
+              --database-name scopepilot --output none 2>&1 && echo "database scopepilot ensured" || echo "database step failed"
+            echo "== API identity as Entra administrator"
+            principal=$(az containerapp show --name ca-scopepilot-api --resource-group rg-scopepilot \
+              --query identity.principalId -o tsv 2>&1)
+            if [ -n "$principal" ]; then
+              az postgres flexible-server microsoft-entra-admin create --resource-group rg-scopepilot \
+                --server-name scopepilot-pg-ne --object-id "$principal" --display-name ca-scopepilot-api \
+                --type ServicePrincipal --output none 2>&1 && echo "API identity is Entra admin" || echo "admin step failed"
+            else
+              echo "no principal id"
+            fi
+            echo "== final server state (no secrets)"
             az postgres flexible-server show --name scopepilot-pg-ne --resource-group rg-scopepilot \
-              --query "{fqdn:fullyQualifiedDomainName,auth:authConfig,public:network.publicNetworkAccess,backup:backup.backupRetentionDays}" -o json 2>&1
-            echo "== databases"
-            az postgres flexible-server db list --server-name scopepilot-pg-ne --resource-group rg-scopepilot \
-              --query "[].name" -o json 2>&1
-            echo "== entra administrators"
-            az postgres flexible-server microsoft-entra-admin list --server-name scopepilot-pg-ne --resource-group rg-scopepilot \
-              --query "[].{name:principalName,type:principalType}" -o json 2>&1
-            echo "== firewall rules"
-            az postgres flexible-server firewall-rule list --name scopepilot-pg-ne --resource-group rg-scopepilot \
-              --query "[].{name:name,start:startIpAddress,end:endIpAddress}" -o json 2>&1
-            echo "== container app env vars named like database settings (names only)"
-            az containerapp show --name ca-scopepilot-api --resource-group rg-scopepilot \
-              --query "properties.template.containers[0].env[].name" -o json 2>&1
+              --query "{public:network.publicNetworkAccess,auth:authConfig.activeDirectoryAuth,passwordAuth:authConfig.passwordAuth}" -o json 2>&1
           } >>"$log" 2>&1
       - name: Post provisioning log to the commit
         if: always()
