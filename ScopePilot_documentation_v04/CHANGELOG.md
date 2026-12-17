@@ -1,5 +1,10 @@
 # Changelog V3 → V4
 
+## P2 PostgreSQL connection and migration runner (17 December 2026)
+
+- Added `backend/scopepilot/database.py`: connection settings from `POSTGRES_HOST`, `POSTGRES_USER` and `POSTGRES_DATABASE` (default `scopepilot`), `sslmode=require`, and an Entra access token from `DefaultAzureCredential` for `ossrdbms-aad`. No password is read or stored. `migrate` applies each numbered `*.sql` file once, in order, and records it in `schema_migrations`. Five tests.
+- Migrations are not yet run against the database. Startup-time migration was tried in PR #56 and reverted in PR #57 after the deploy failed; the next attempt runs through a separate, verified path.
+
 ## P3 private recordings container (16 December 2026)
 
 - The deploy job now ensures a private Blob container `recordings` in the storage account that backs the `runs` Azure Files volume (no new account). It is idempotent, uses `--public-access off`, and runs after the container-app login. Not yet used by the application; no retention or automatic deletion is enabled.
