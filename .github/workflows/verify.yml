@@ -137,9 +137,13 @@ jobs:
           log="$RUNNER_TEMP/provision.log"
           : > "$log"
           {
-            echo "== environment storage"
-            account=$(az containerapp env storage show --name cae-scopepilot --resource-group rg-scopepilot \
-              --storage-name runs --query properties.azureFile.accountName -o tsv 2>&1) && echo "account lookup ok" || echo "account lookup failed"
+            echo "== storage account"
+            account=$(az storage account list --resource-group rg-scopepilot \
+              --query "[?starts_with(name, 'stscopepilot')].name | [0]" -o tsv 2>&1)
+            echo "account resolved: ${account:+yes}"
+            echo "== recordings container (Entra auth)"
+            az storage container create --name recordings --account-name "$account" \
+              --auth-mode login --public-access off --output none 2>&1 && echo "container ensured" || echo "container failed"
             echo "== postgres"
             az postgres flexible-server create --name psql-scopepilot --resource-group rg-scopepilot \
               --location norwayeast --tier Burstable --sku-name Standard_B1ms --storage-size 32 \
