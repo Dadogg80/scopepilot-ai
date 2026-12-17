@@ -638,18 +638,6 @@ def _execute(state: dict, transcript: str, audio: Path | None, options: dict, li
 @asynccontextmanager
 async def lifespan(app: FastAPI):
     telemetry.configure()
-    if os.environ.get("POSTGRES_MIGRATE_ON_STARTUP", "").lower() == "true":
-        # Idempotent: migrations already recorded in schema_migrations are skipped.
-        import logging
-
-        from . import database
-
-        connection = database.connect()
-        try:
-            applied = database.migrate(connection)
-        finally:
-            connection.close()
-        logging.getLogger(__name__).info("Applied %d PostgreSQL migration(s)", len(applied))
     # Only recover runs whose lineage lock is not held by another live worker.
     for path in (RUNS / "api").glob("*.json"):
         state = json.loads(path.read_text(encoding="utf-8"))
