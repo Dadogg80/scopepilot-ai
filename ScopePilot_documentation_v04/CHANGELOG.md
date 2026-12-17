@@ -1,5 +1,10 @@
 # Changelog V3 → V4
 
+## P2 PostgreSQL run leases (17 December 2026)
+
+- Added migration `002_run_leases.sql` (table `runs.leases`) and `backend/scopepilot/lease_store.py`. A claim is one atomic `INSERT ... ON CONFLICT` that succeeds only when no lease exists or the existing one has expired. Renew and release apply only to the owner. Expiry uses the database clock. Four tests run against a PostgreSQL database when `SCOPEPILOT_TEST_PG_DSN` is set, and skip otherwise (CI has no database).
+- Stage outputs are still committed to files by `StageCheckpoints`. Moving checkpoints into PostgreSQL and wiring the worker to `lease_store` are the next steps.
+
 ## P2 PostgreSQL connection and migration runner (17 December 2026)
 
 - Added `backend/scopepilot/database.py`: connection settings from `POSTGRES_HOST`, `POSTGRES_USER` and `POSTGRES_DATABASE` (default `scopepilot`), `sslmode=require`, and an Entra access token from `DefaultAzureCredential` for `ossrdbms-aad`. No password is read or stored. `migrate` applies each numbered `*.sql` file once, in order, and records it in `schema_migrations`. Five tests.
