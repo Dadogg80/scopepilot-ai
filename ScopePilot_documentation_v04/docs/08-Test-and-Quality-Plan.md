@@ -233,3 +233,15 @@ References: [Microsoft: Mount SMB Azure File Share on Linux](https://learn.micro
 **Architecture decision:** For the single-user MVP, retain `nobrl`, the 0–1 replica limit and a single-writer operational model; accept short deployment downtime. Defer distributed locking until multi-client or multi-replica operation is required. The same-client synthetic `flock` contention and lock-release probe passed, but does not prove cross-client safety. Before the next deployment, verify an ACA procedure that prevents the old revision from running alongside the replacement.
 
 No Foundry instructions, runtime models, Azure resources or production data were changed. No paid inference was performed. Earlier preflight and lock-probe sections remain historical evidence and are superseded by this actual deployment record.
+
+## V2 P0 owner-path gate map (16 December 2026)
+
+| Gate | Evidence in the fast suite |
+| --- | --- |
+| Scope preserved after a volume or clarification revision | `test_guards.py::test_volume_answer_preserves_unrelated_scope_and_updates_only_linked_assumptions`; `test_api.py::test_volume_revision_preserves_approved_version_and_scope` |
+| Confirmed scope addition bound to the approved baseline | `test_api.py::test_confirmed_scope_addition_is_bound_to_the_approved_baseline_and_creates_one_draft` |
+| Document recovery keeps the earlier approval | `test_api.py::test_scope_recovery_rebuilds_only_the_proposal_and_keeps_the_old_approval` |
+| Currency and disclosure cannot be relabelled on rebuild | `test_proposal.py::test_rebuild_does_not_launder_scope_disclosures_or_wrong_currency` |
+| Capacity conflict (44 h against 37.5 h) | `test_v2_regression_baseline.py` |
+
+Open: a supported native NOK quote with matching configured rates is not yet a separate end-to-end fixture.

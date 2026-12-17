@@ -4,6 +4,10 @@
 
 - The deploy job now ensures a private Blob container `recordings` in the storage account that backs the `runs` Azure Files volume (no new account). It is idempotent, uses `--public-access off`, and runs after the container-app login. Not yet used by the application; no retention or automatic deletion is enabled.
 
+## V2 P0 gate map (16 December 2026)
+
+- The V2 P0 gates for scope preservation, confirmed scope addition, document recovery and currency are mapped to existing fast tests in the V4 test plan (08). No application code or new test changed; all five mapped tests pass.
+
 ## P0 owner-path regression baseline, capacity conflict (16 December 2026)
 
 - Added `backend/tests/test_v2_regression_baseline.py`, a synthetic-fixture test set for the V2 capacity gate: 44 planned hours against 37.5 available hours in one week is reported as overbooked by 6.50 h, including when the plan is blocked. Work within capacity has no capacity problem. No application code changed.
