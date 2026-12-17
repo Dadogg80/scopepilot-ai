@@ -1,5 +1,9 @@
 # Changelog V3 → V4
 
+## P5 outbound transport, off by default (17 December 2026)
+
+- Added `backend/scopepilot/outbound.py`: a Resend transport for explicit draft sends. Sending requires `OUTBOUND_SEND_ENABLED=true`; with the flag off, the transport raises before any network call. Each send uses the draft version id as the idempotency key. No endpoint calls it yet, so nothing is sent. Two tests.
+
 ## P2 PostgreSQL checkpoints and stage worker (17 December 2026)
 
 - Added migration `003_stage_checkpoints.sql` and `backend/scopepilot/pg_checkpoints.py`: committed stage outputs in `runs.stage_checkpoints`, with the same rules as the file store. An identical re-commit is a no-op, different output raises `CheckpointConflict`, and the insert is atomic.
