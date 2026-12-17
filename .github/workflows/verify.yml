@@ -184,6 +184,11 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: test "$(gh api "repos/$GITHUB_REPOSITORY/git/ref/heads/main" --jq .object.sha)" = "$GITHUB_SHA"
       - name: Controlled single-writer deployment
+        env:
+          POSTGRES_HOST: scopepilot-pg-ne.postgres.database.azure.com
+          POSTGRES_USER: ca-scopepilot-api
+          POSTGRES_DATABASE: scopepilot
+          POSTGRES_MIGRATE_ON_STARTUP: "true"
         run: python3 scripts/deploy_azure.py
       - name: Remove registry login
         if: always()
