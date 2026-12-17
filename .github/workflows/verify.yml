@@ -190,6 +190,9 @@ jobs:
           POSTGRES_DATABASE: scopepilot
           POSTGRES_MIGRATE_ON_STARTUP: "true"
           V2_SUPPORT_AGENTS: "true"
+          APPROVALS_BACKEND: "postgres"
+          RUN_CHECKPOINT_BACKEND: "postgres"
+          RUN_STATE_BACKEND: "postgres"
         run: python3 scripts/deploy_azure.py
       - name: Report applied PostgreSQL migrations to the commit
         if: always()

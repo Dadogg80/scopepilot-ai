@@ -1,5 +1,10 @@
 # Changelog V3 → V4
 
+## P2 run state in PostgreSQL, deployed (17 December 2026)
+
+- `RUN_STATE_BACKEND=postgres` stores run state in `runs.documents` (kind `runs`). The API's save, load and listing helpers switch with it. Files remain the default.
+- Deploy turns on `APPROVALS_BACKEND`, `RUN_CHECKPOINT_BACKEND` and `RUN_STATE_BACKEND` as PostgreSQL, alongside `V2_SUPPORT_AGENTS`. Existing file-based runs are not migrated, and nobody uses the app yet. Lineage and idempotency locks remain file locks on Azure Files, so multi-replica concurrency is not covered. Drafts and contract documents stay on disk as markdown or JSON files. Three run-state tests run when `SCOPEPILOT_TEST_PG_DSN` is set.
+
 ## P2 approval requests and audit log in PostgreSQL behind a flag (17 December 2026)
 
 - Migration `005_approval_audit.sql` adds `runs.audit_log`. `backend/scopepilot/pg_approval_store.py` stores request documents in `runs.documents` and audit records in `runs.audit_log`. The lineage lock is a PostgreSQL advisory lock on a dedicated connection. Approved and draft markdown stays on disk under the approvals folder.

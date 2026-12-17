@@ -81,12 +81,41 @@ def _state_file(run_id: str) -> Path:
         raise HTTPException(404, "Unknown run") from None
 
 
+def _run_state_in_database() -> bool:
+    """Run state in PostgreSQL when RUN_STATE_BACKEND=postgres. Files remain the default."""
+    return os.environ.get("RUN_STATE_BACKEND", "").strip().lower() == "postgres"
+
+
 def _save(state: dict) -> None:
+    if _run_state_in_database():
+        from . import database, pg_documents
+
+        connection = database.connect()
+        try:
+            pg_documents.upsert(connection, "runs", state["id"], state)
+        finally:
+            connection.close()
+        return
     path = _state_file(state["id"])
     path.parent.mkdir(parents=True, exist_ok=True)
     temporary = path.with_suffix(".tmp")
     temporary.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
     os.replace(temporary, path)
+
+
+def _all_states() -> list[dict]:
+    """Every saved run state, from PostgreSQL or from the files in the api folder."""
+    if _run_state_in_database():
+        from . import database, pg_documents
+
+        connection = database.connect()
+        try:
+            keys = pg_documents.keys(connection, "runs")
+            rows = [pg_documents.get(connection, "runs", key) for key in keys]
+        finally:
+            connection.close()
+        return [row[1] for row in rows if row]
+    return [json.loads(path.read_text(encoding="utf-8")) for path in (RUNS / "api").glob("*.json")]
 
 
 def _lineage_lock(lineage_id: str) -> Path:
@@ -212,8 +241,7 @@ def _submission_fingerprint(
 
 
 def _find_idempotent_run(key_hash: str) -> dict | None:
-    for path in (RUNS / "api").glob("*.json"):
-        state = json.loads(path.read_text(encoding="utf-8"))
+    for state in _all_states():
         if state.get("idempotency_key_hash") == key_hash:
             return state
     return None
@@ -291,6 +319,19 @@ def _proposal_transcript_issues(result: dict, transcript: str) -> list[dict]:
 
 
 def _load(run_id: str) -> dict:
+    if _run_state_in_database():
+        from . import database, pg_documents
+
+        connection = database.connect()
+        try:
+            row = pg_documents.get(connection, "runs", run_id)
+        except ValueError:
+            row = None
+        finally:
+            connection.close()
+        if row is None:
+            raise HTTPException(404, "Unknown run")
+        return row[1]
     path = _state_file(run_id)
     if not path.exists():
         raise HTTPException(404, "Unknown run")
@@ -299,8 +340,7 @@ def _load(run_id: str) -> dict:
 
 def _lineage_states(lineage_id: str) -> list[dict]:
     states = []
-    for path in (RUNS / "api").glob("*.json"):
-        state = json.loads(path.read_text(encoding="utf-8"))
+    for state in _all_states():
         if (state.get("lineage_id") or state["id"]) == lineage_id:
             states.append(state)
     return sorted(states, key=lambda item: (item.get("lineage_sequence", 0), item["created_at"]))
@@ -676,8 +716,7 @@ async def lifespan(app: FastAPI):
             connection.close()
         logging.getLogger(__name__).info("Applied %d PostgreSQL migration(s)", len(applied))
     # Only recover runs whose lineage lock is not held by another live worker.
-    for path in (RUNS / "api").glob("*.json"):
-        state = json.loads(path.read_text(encoding="utf-8"))
+    for state in _all_states():
         has_result = isinstance(state.get("result"), dict)
         if state["status"] in ("queued", "running") or (state["status"] == "failed" and has_result):
             lineage_id = state.get("lineage_id") or state["id"]
@@ -1013,8 +1052,7 @@ def _queue_new(
     state = None
     try:
         sequences = []
-        for path in (RUNS / "api").glob("*.json"):
-            earlier = json.loads(path.read_text(encoding="utf-8"))
+        for earlier in _all_states():
             if (earlier.get("lineage_id") or earlier["id"]) == lineage_id:
                 sequences.append(earlier.get("lineage_sequence", 0))
         state = {
@@ -1556,8 +1594,7 @@ def list_runs() -> list[dict]:
     approvals.reconcile_all_lineages(_approvals_store())
     requests = {r["id"]: r for r in approvals.list_requests(_approvals_store())}
     runs = []
-    for path in (RUNS / "api").glob("*.json"):
-        state = json.loads(path.read_text(encoding="utf-8"))
+    for state in _all_states():
         given = state.get("input") or {}
         result = state.get("result") or {}
         request = requests.get(state["id"])
@@ -1608,8 +1645,7 @@ def list_runs() -> list[dict]:
 def _lineage_history(lineage_id: str) -> list[dict]:
     requests = {request["id"]: request for request in approvals.list_requests(_approvals_store())}
     history = []
-    for path in (RUNS / "api").glob("*.json"):
-        state = json.loads(path.read_text(encoding="utf-8"))
+    for state in _all_states():
         if (state.get("lineage_id") or state["id"]) != lineage_id:
             continue
         request = requests.get(state["id"])
