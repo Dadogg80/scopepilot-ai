@@ -64,3 +64,33 @@ def test_migrations_apply_in_order_once(tmp_path):
     second = Connection(done={"001_a.sql", "002_b.sql"})
     assert database.migrate(second, tmp_path) == []
     assert not any(isinstance(entry, str) and entry.startswith(("CREATE TABLE a", "CREATE TABLE b")) for entry in second.log)
+
+
+def test_applied_migrations_reads_recorded_names_only():
+    class Cursor:
+        def __init__(self):
+            self.sql = None
+
+        def __enter__(self):
+            return self
+
+        def __exit__(self, *exc):
+            return False
+
+        def execute(self, sql, params=None):
+            self.sql = sql
+
+        def fetchall(self):
+            return [("001_setup_resources.sql",)]
+
+    class Connection:
+        def __init__(self):
+            self.cursor_obj = Cursor()
+
+        def cursor(self):
+            return self.cursor_obj
+
+    connection = Connection()
+    assert database.applied_migrations(connection) == ["001_setup_resources.sql"]
+    assert connection.cursor_obj.sql.startswith("SELECT name FROM schema_migrations")
+
