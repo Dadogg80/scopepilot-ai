@@ -1,5 +1,10 @@
 # Changelog V3 → V4
 
+## P3 recording Blob settings in deploy, off (17 December 2026)
+
+- Deploy passes `RECORDINGS_BLOB_ACCOUNT_URL` (the existing storage account), `RECORDINGS_RETENTION_DAYS=30`, and `RECORDINGS_BLOB_ENABLED=false`. Recordings are not stored until the API identity has Storage Blob Data Contributor on the account and the flag is set to `true`.
+- Contract documents and drafts remain markdown and JSON files. Contract drafts are read from the same approvals folder in both storage modes. The drafts module is not wired into the API yet.
+
 ## P2 run state in PostgreSQL, deployed (17 December 2026)
 
 - `RUN_STATE_BACKEND=postgres` stores run state in `runs.documents` (kind `runs`). The API's save, load and listing helpers switch with it. Files remain the default.
