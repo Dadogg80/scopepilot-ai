@@ -134,31 +134,18 @@ jobs:
         id: provision
         continue-on-error: true
         run: |
-          set -uo pipefail
           log="$RUNNER_TEMP/provision.log"
+          : > "$log"
           {
-            set -e
-            echo "== account"
-            account=$(az containerapp show --name ca-scopepilot-api --resource-group rg-scopepilot \
-              --query "properties.template.volumes[?name=='runs'].storageName | [0]" -o tsv)
-            echo "storage account resolved: ${account:+yes}"
-            key=$(az storage account keys list --account-name "$account" --resource-group rg-scopepilot \
-              --query "[0].value" -o tsv)
-            echo "== container"
-            az storage container create --name recordings --account-name "$account" --account-key "$key" \
-              --public-access off --output none
-            echo "container ensured"
+            echo "== environment storage"
+            account=$(az containerapp env storage show --name cae-scopepilot --resource-group rg-scopepilot \
+              --storage-name runs --query properties.azureFile.accountName -o tsv 2>&1) && echo "account lookup ok" || echo "account lookup failed"
             echo "== postgres"
             az postgres flexible-server create --name psql-scopepilot --resource-group rg-scopepilot \
               --location norwayeast --tier Burstable --sku-name Standard_B1ms --storage-size 32 \
               --version 16 --microsoft-entra-auth Enabled --password-auth Disabled \
-              --public-access 0.0.0.0 --yes --output none
-            echo "postgres ensured"
-          } >"$log" 2>&1
-          status=$?
-          echo "exit_status=$status"
-          echo "provision_status=$status" >> "$GITHUB_OUTPUT"
-          exit "$status"
+              --public-access 0.0.0.0 --yes --output none 2>&1 && echo "postgres ensured" || echo "postgres failed"
+          } >>"$log" 2>&1
       - name: Post provisioning log to the commit
         if: always()
         env:
