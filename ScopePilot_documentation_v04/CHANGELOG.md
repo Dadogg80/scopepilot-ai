@@ -19,6 +19,10 @@
 ## P5 outbound transport, off by default (17 December 2026)
 
 - Added `backend/scopepilot/outbound.py`: a Resend transport for explicit draft sends. Sending requires `OUTBOUND_SEND_ENABLED=true`; with the flag off, the transport raises before any network call. Each send uses the draft version id as the idempotency key. No endpoint calls it yet, so nothing is sent. Two tests.
+## P4 support agents enabled on the API (17 December 2026)
+
+- The deploy sets `V2_SUPPORT_AGENTS=true`, so `/support/team-overview` and `/support/technical-answer` are live. They reuse the existing agents with no new versions, no tools and no writes.
+
 ## P4 team and technical-knowledge agents wired, read-only and off by default (17 December 2026)
 
 - Added `backend/scopepilot/agents/support_agents.py` and `POST /support/team-overview` and `POST /support/technical-answer`. They call the existing `team-resource-agent` and `technical-knowledge-agent` by name, with no new agent versions, no tools and no writes. Replies are returned as the agent's JSON object; nothing is saved.
