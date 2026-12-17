@@ -15,6 +15,7 @@ GROUP = "rg-scopepilot"
 REPO = "scopepilotacr.azurecr.io/scopepilot-api"
 API = "2025-07-01"
 TARGET = ["--name", APP, "--resource-group", GROUP]
+POSTGRES_ENV = ("POSTGRES_HOST", "POSTGRES_USER", "POSTGRES_DATABASE", "POSTGRES_MIGRATE_ON_STARTUP")
 DIGEST = re.compile(re.escape(REPO) + r"@sha256:[0-9a-f]{64}\Z")
 APP_QUERY = (
     "{id:id,status:properties.runningStatus,provisioning:properties.provisioningState,"
@@ -129,7 +130,10 @@ def only_target(name, *, is_stopped=False, ready=False):
 
 def install(image, suffix, baseline):
     require(stopped() and not any(r["active"] for r in revisions()), "Unsafe cutover: active revision or replica")
-    az("containerapp", "update", *TARGET, "--image", image, "--revision-suffix", suffix, timeout=300)
+    # PostgreSQL settings travel with the image in the same revision, so the cutover stays a single revision change.
+    env = [f"{key}={os.environ[key]}" for key in POSTGRES_ENV if os.environ.get(key)]
+    az("containerapp", "update", *TARGET, "--image", image, "--revision-suffix", suffix,
+       *(["--set-env-vars", *env] if env else []), timeout=300)
     target = f"{APP}--{suffix}"
     state = app()
     require(state["latest"] == target and state["status"] == "Stopped" and state["provisioning"] == "Succeeded", "Update did not preserve stopped state")

@@ -3,7 +3,7 @@
 ## P2 PostgreSQL connection and migration runner (17 December 2026)
 
 - Added `backend/scopepilot/database.py`: connection settings from `POSTGRES_HOST`, `POSTGRES_USER` and `POSTGRES_DATABASE` (default `scopepilot`), `sslmode=require`, and an Entra access token from `DefaultAzureCredential` for `ossrdbms-aad`. No password is read or stored. `migrate` applies each numbered `*.sql` file once, in order, and records it in `schema_migrations`. Five tests.
-- Migrations are not yet run against the database. Startup-time migration was tried in PR #56 and reverted in PR #57 after the deploy failed; the next attempt runs through a separate, verified path.
+- Startup migration is enabled again through the deploy itself. The failed #56 attempt added a separate `az containerapp update` step before the controlled deployment; that created an extra revision before the cutover checks and failed them. The settings now travel with the image in the same revision (`POSTGRES_*` in the deploy step, `--set-env-vars` in `install`). `POSTGRES_MIGRATE_ON_STARTUP=true` makes the API apply pending migrations before it becomes healthy; a failed migration fails the health check and the existing rollback restores the previous image.
 
 ## P3 private recordings container (16 December 2026)
 
