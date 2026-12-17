@@ -1667,6 +1667,37 @@ def get_proposal(run_id: str) -> dict:
     }
 
 
+from .agents import support_agents  # noqa: E402
+
+
+class TeamRequest(BaseModel):
+    data: dict = {}
+
+
+class KnowledgeRequest(BaseModel):
+    question: str
+
+
+@app.post("/support/team-overview")
+def support_team_overview(request: TeamRequest) -> dict:
+    """Read-only overview from the team-resource agent. Off unless V2_SUPPORT_AGENTS=true."""
+    try:
+        return support_agents.team_overview(request.data)
+    except support_agents.SupportAgentsDisabled:
+        raise HTTPException(404, "Not found") from None
+
+
+@app.post("/support/technical-answer")
+def support_technical_answer(request: KnowledgeRequest) -> dict:
+    """Read-only answer from the technical-knowledge agent. Off unless V2_SUPPORT_AGENTS=true."""
+    if not request.question.strip() or len(request.question) > 2000:
+        raise HTTPException(422, "Question must be 1 to 2000 characters")
+    try:
+        return support_agents.technical_answer(request.question)
+    except support_agents.SupportAgentsDisabled:
+        raise HTTPException(404, "Not found") from None
+
+
 @app.post("/transcriptions")
 def create_transcription(audio: UploadFile = File(...)) -> dict:
     """Audio to text, so that the owner can correct it before starting a run."""
