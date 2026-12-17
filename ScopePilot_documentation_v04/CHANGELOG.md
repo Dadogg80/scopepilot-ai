@@ -8,6 +8,11 @@
 ## P5 outbound transport, off by default (17 December 2026)
 
 - Added `backend/scopepilot/outbound.py`: a Resend transport for explicit draft sends. Sending requires `OUTBOUND_SEND_ENABLED=true`; with the flag off, the transport raises before any network call. Each send uses the draft version id as the idempotency key. No endpoint calls it yet, so nothing is sent. Two tests.
+## P4 team and technical-knowledge agents wired, read-only and off by default (17 December 2026)
+
+- Added `backend/scopepilot/agents/support_agents.py` and `POST /support/team-overview` and `POST /support/technical-answer`. They call the existing `team-resource-agent` and `technical-knowledge-agent` by name, with no new agent versions, no tools and no writes. Replies are returned as the agent's JSON object; nothing is saved.
+- Off unless `V2_SUPPORT_AGENTS=true`; while off, both routes return 404. Three tests.
+
 ## P3 private Blob storage for recordings, off by default (17 December 2026)
 
 - Added `backend/scopepilot/recording_store.py`: uploads each recording to the private `recordings` container (no public access) with a `retain_until` metadata value. Off unless `RECORDINGS_BLOB_ENABLED=true`. Retention is configuration (`RECORDINGS_RETENTION_DAYS`, default 30, 1–365). Deletion is meant to come from an Azure lifecycle rule on the container; that rule is not deployed yet.
