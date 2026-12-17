@@ -130,25 +130,22 @@ jobs:
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       - name: Install Container Apps CLI extension
         run: az extension add --name containerapp --upgrade --only-show-errors
-      - name: Provision recordings container and PostgreSQL (log captured)
+      - name: Inventory PostgreSQL servers (read-only, log captured)
         id: provision
         continue-on-error: true
         run: |
           log="$RUNNER_TEMP/provision.log"
           : > "$log"
           {
-            echo "== storage account"
-            account=$(az storage account list --resource-group rg-scopepilot \
-              --query "[?starts_with(name, 'stscopepilot')].name | [0]" -o tsv 2>&1)
-            echo "account resolved: ${account:+yes}"
-            echo "== recordings container (Entra auth)"
-            az storage container create --name recordings --account-name "$account" \
-              --auth-mode login --public-access off --output none 2>&1 && echo "container ensured" || echo "container failed"
-            echo "== postgres"
-            az postgres flexible-server create --name psql-scopepilot --resource-group rg-scopepilot \
-              --location norwayeast --tier Burstable --sku-name Standard_B1ms --storage-size 32 \
-              --version 16 --microsoft-entra-auth Enabled --password-auth Disabled \
-              --public-access 0.0.0.0 --yes --output none 2>&1 && echo "postgres ensured" || echo "postgres failed"
+            echo "== servers in rg-scopepilot"
+            az postgres flexible-server list --resource-group rg-scopepilot \
+              --query "[].{name:name,location:location,tier:sku.tier,state:state,version:version}" -o json 2>&1
+            echo "== servers in subscription"
+            az postgres flexible-server list \
+              --query "[].{name:name,resourceGroup:resourceGroup,location:location,state:state}" -o json 2>&1
+            echo "== flexible server resources in subscription"
+            az resource list --resource-type Microsoft.DBforPostgreSQL/flexibleServers \
+              --query "[].{name:name,resourceGroup:resourceGroup,location:location}" -o json 2>&1
           } >>"$log" 2>&1
       - name: Post provisioning log to the commit
         if: always()
